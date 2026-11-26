@@ -190,6 +190,40 @@ pub trait BatteryCollector: Send + Sync {
     fn poll_devices(&self) -> Vec<DeviceBattery>;
 }
 
+type HidJob = Box<dyn FnOnce(&hidapi::HidApi) + Send>;
+
+static HID_WORKER_TX: std::sync::OnceLock<crossbeam_channel::Sender<HidJob>> =
+    std::sync::OnceLock::new();
+
+/// Runs `f` on a single dedicated HID worker thread with a long-lived `HidApi` instance.
+/// On macOS, `IOHIDManager` in `hidapi` must remain on the same OS thread and avoid
+/// repeated `hid_init`/`hid_exit` cycles.
+pub fn with_hid_api<R: Send + 'static>(f: impl FnOnce(&hidapi::HidApi) -> R + Send + 'static) -> Option<R> {
+    let tx = HID_WORKER_TX.get_or_init(|| {
+        let (tx, rx) = crossbeam_channel::unbounded::<HidJob>();
+        std::thread::Builder::new()
+            .name("hid-worker".to_string())
+            .spawn(move || {
+                let mut api_opt = hidapi::HidApi::new().ok();
+                while let Ok(job) = rx.recv() {
+                    if let Some(ref mut api) = api_opt {
+                        let _ = api.refresh_devices();
+                        job(api);
+                    }
+                }
+            })
+            .expect("Failed to spawn HID worker thread");
+        tx
+    });
+
+    let (res_tx, res_rx) = crossbeam_channel::bounded(1);
+    let job: HidJob = Box::new(move |api| {
+        let _ = res_tx.send(f(api));
+    });
+    tx.send(job).ok()?;
+    res_rx.recv().ok()
+}
+
 pub mod audio_headsets;
 #[cfg(windows)]
 pub mod bluetooth;

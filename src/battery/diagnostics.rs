@@ -38,47 +38,48 @@ pub fn build_hardware_diagnostics_report(detected_devices: &[DeviceBattery]) -> 
 
     // 2. USB-HID enumeration (deduplicated by VID/PID/UsagePage/Usage, no serial numbers)
     let _ = writeln!(out, "#### 2. USB-HID Interfaces (Anonymized)");
-    match hidapi::HidApi::new() {
-        Ok(api) => {
-            let mut entries: BTreeSet<(u16, u16, u16, u16, String, String)> = BTreeSet::new();
-            for info in api.device_list() {
-                let mfg = info
-                    .manufacturer_string()
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let prod = info.product_string().unwrap_or("").trim().to_string();
-                entries.insert((
-                    info.vendor_id(),
-                    info.product_id(),
-                    info.usage_page(),
-                    info.usage(),
-                    mfg,
-                    prod,
-                ));
-            }
-            if entries.is_empty() {
-                let _ = writeln!(out, "- *(no HID devices found)*");
-            } else {
-                let _ = writeln!(out, "```text");
-                for (vid, pid, up, u, mfg, prod) in entries {
-                    let label = match (mfg.is_empty(), prod.is_empty()) {
-                        (false, false) => format!("{mfg} - {prod}"),
-                        (false, true) => mfg,
-                        (true, false) => prod,
-                        (true, true) => "(unnamed)".to_string(),
-                    };
-                    let _ = writeln!(
-                        out,
-                        "VID_{vid:04X} PID_{pid:04X} | UsagePage=0x{up:04X} Usage=0x{u:04X} | {label}"
-                    );
-                }
-                let _ = writeln!(out, "```");
-            }
+    if let Some(hid_section) = super::with_hid_api(move |api| {
+        let mut sec = String::new();
+        let mut entries: BTreeSet<(u16, u16, u16, u16, String, String)> = BTreeSet::new();
+        for info in api.device_list() {
+            let mfg = info
+                .manufacturer_string()
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let prod = info.product_string().unwrap_or("").trim().to_string();
+            entries.insert((
+                info.vendor_id(),
+                info.product_id(),
+                info.usage_page(),
+                info.usage(),
+                mfg,
+                prod,
+            ));
         }
-        Err(e) => {
-            let _ = writeln!(out, "- *(HID enumeration error: {e})*");
+        if entries.is_empty() {
+            let _ = writeln!(sec, "- *(no HID devices found)*");
+        } else {
+            let _ = writeln!(sec, "```text");
+            for (vid, pid, up, u, mfg, prod) in entries {
+                let label = match (mfg.is_empty(), prod.is_empty()) {
+                    (false, false) => format!("{mfg} - {prod}"),
+                    (false, true) => mfg,
+                    (true, false) => prod,
+                    (true, true) => "(unnamed)".to_string(),
+                };
+                let _ = writeln!(
+                    sec,
+                    "VID_{vid:04X} PID_{pid:04X} | UsagePage=0x{up:04X} Usage=0x{u:04X} | {label}"
+                );
+            }
+            let _ = writeln!(sec, "```");
         }
+        sec
+    }) {
+        out.push_str(&hid_section);
+    } else {
+        let _ = writeln!(out, "- *(HID enumeration unavailable)*");
     }
 
     let _ = writeln!(out);

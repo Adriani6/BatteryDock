@@ -1,5 +1,4 @@
-use super::{BatteryCollector, BatterySource, DeviceBattery, DeviceType};
-use hidapi::HidApi;
+use super::{with_hid_api, BatteryCollector, BatterySource, DeviceBattery, DeviceType};
 
 pub const RAZER_VID: u16 = 0x1532;
 
@@ -127,15 +126,10 @@ pub fn resolve_razer_name(pid: u16, product_string: Option<&str>) -> String {
 
 impl BatteryCollector for RazerCollector {
     fn poll_devices(&self) -> Vec<DeviceBattery> {
-        let mut devices = Vec::new();
-        let mut seen_ids = std::collections::HashSet::new();
-
-        let api = match HidApi::new() {
-            Ok(api) => api,
-            Err(_) => return devices,
-        };
-
-        for dev_info in api.device_list() {
+        with_hid_api(move |api| {
+            let mut devices = Vec::new();
+            let mut seen_ids = std::collections::HashSet::new();
+            for dev_info in api.device_list() {
             if dev_info.vendor_id() != RAZER_VID {
                 continue;
             }
@@ -204,8 +198,9 @@ impl BatteryCollector for RazerCollector {
                 BatterySource::RazerHid,
             ));
         }
-
-        devices
+            devices
+        })
+        .unwrap_or_default()
     }
 }
 

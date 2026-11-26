@@ -1,5 +1,4 @@
-use super::{BatteryCollector, BatterySource, DeviceBattery, DeviceType};
-use hidapi::HidApi;
+use super::{with_hid_api, BatteryCollector, BatterySource, DeviceBattery, DeviceType};
 
 pub struct DualSenseCollector;
 
@@ -52,15 +51,10 @@ pub fn parse_sony_battery_report(buf: &[u8], is_dualsense: bool) -> Option<(u8, 
 
 impl BatteryCollector for DualSenseCollector {
     fn poll_devices(&self) -> Vec<DeviceBattery> {
-        let mut devices = Vec::new();
-        let mut seen_ids = std::collections::HashSet::new();
-
-        let api = match HidApi::new() {
-            Ok(api) => api,
-            Err(_) => return devices,
-        };
-
-        for dev_info in api.device_list() {
+        with_hid_api(move |api| {
+            let mut devices = Vec::new();
+            let mut seen_ids = std::collections::HashSet::new();
+            for dev_info in api.device_list() {
             // Sony Vendor ID is 0x054C
             if dev_info.vendor_id() == 0x054C {
                 let pid = dev_info.product_id();
@@ -111,8 +105,9 @@ impl BatteryCollector for DualSenseCollector {
                 }
             }
         }
-
-        devices
+            devices
+        })
+        .unwrap_or_default()
     }
 }
 

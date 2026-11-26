@@ -204,9 +204,13 @@ mod tests {
     fn test_battery_engine_polls_devices() {
         let collectors: Vec<Box<dyn BatteryCollector>> = vec![
             Box::new(LogitechHidppCollector::new()),
+            #[cfg(windows)]
             Box::new(XInputCollector::new()),
             Box::new(DualSenseCollector::new()),
+            #[cfg(windows)]
             Box::new(BluetoothBatteryCollector::new()),
+            #[cfg(target_os = "macos")]
+            Box::new(AppleIokitCollector::new()),
         ];
         let (sender, receiver) = crossbeam_channel::unbounded();
         let latest = Mutex::new(Vec::new());

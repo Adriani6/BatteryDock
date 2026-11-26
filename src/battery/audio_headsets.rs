@@ -1,5 +1,4 @@
-use super::{BatteryCollector, BatterySource, DeviceBattery, DeviceType};
-use hidapi::HidApi;
+use super::{with_hid_api, BatteryCollector, BatterySource, DeviceBattery, DeviceType};
 
 pub const HYPERX_KINGSTON_VID: u16 = 0x0951;
 pub const HYPERX_HP_VID: u16 = 0x03F0;
@@ -108,15 +107,10 @@ pub fn resolve_astro_name(pid: u16, product_string: Option<&str>) -> String {
 
 impl BatteryCollector for AudioHeadsetCollector {
     fn poll_devices(&self) -> Vec<DeviceBattery> {
-        let mut devices = Vec::new();
-        let mut seen_ids = std::collections::HashSet::new();
-
-        let api = match HidApi::new() {
-            Ok(api) => api,
-            Err(_) => return devices,
-        };
-
-        for dev_info in api.device_list() {
+        with_hid_api(move |api| {
+            let mut devices = Vec::new();
+            let mut seen_ids = std::collections::HashSet::new();
+            for dev_info in api.device_list() {
             let vid = dev_info.vendor_id();
             let pid = dev_info.product_id();
 
@@ -194,8 +188,9 @@ impl BatteryCollector for AudioHeadsetCollector {
                 ));
             }
         }
-
-        devices
+            devices
+        })
+        .unwrap_or_default()
     }
 }
 

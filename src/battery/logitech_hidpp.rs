@@ -1,5 +1,5 @@
-use super::{BatteryCollector, BatterySource, DeviceBattery, DeviceType};
-use hidapi::{HidApi, HidDevice};
+use super::{with_hid_api, BatteryCollector, BatterySource, DeviceBattery, DeviceType};
+use hidapi::HidDevice;
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
@@ -432,6 +432,85 @@ fn query_hidpp_battery_feature(
     None
 }
 
+/// Queries HID++ 2.0 feature `0x1001` (BatteryVoltage) used by Logitech wireless headsets (G733, G935, G533).
+fn query_hidpp_voltage_feature(
+    device: &HidDevice,
+    dev_idx: u8,
+    feat_idx: u8,
+    sw_id: u8,
+) -> Option<(u8, bool)> {
+    let mut req = [0u8; 20];
+    req[0] = 0x11;
+    req[1] = dev_idx;
+    req[2] = feat_idx;
+    req[3] = sw_id & 0x0F; // Function 0: getBatteryVoltage
+
+    device.write(&req).ok()?;
+    let mut resp = [0u8; 20];
+    for _ in 0..5 {
+        let Ok(n) = device.read_timeout(&mut resp, 40) else {
+            break;
+        };
+        if n < 7 || resp[0] != 0x11 || resp[1] != dev_idx {
+            continue;
+        }
+        if resp[2] == 0xFF {
+            return None;
+        }
+        if resp[2] == feat_idx && (resp[3] & 0x0F) == (sw_id & 0x0F) {
+            let mv = u16::from_be_bytes([resp[4], resp[5]]);
+            if mv == 0 {
+                return None;
+            }
+            let flags = resp[6];
+            let charging = (flags & 0x80) != 0 || matches!(flags & 0x07, 1 | 2 | 3);
+            // Map typical Li-ion 3.45V..4.15V to 0..100%
+            let pct = (((mv as i32 - 3450) * 100) / 700).clamp(0, 100) as u8;
+            return Some((pct, charging));
+        }
+    }
+    None
+}
+
+/// Queries HID++ 2.0 feature `0x1F20` (ADC Measurement) used by Logitech G733 / G935 / PRO X headsets.
+fn query_hidpp_adc_1f20_feature(
+    device: &HidDevice,
+    dev_idx: u8,
+    feat_idx: u8,
+    sw_id: u8,
+) -> Option<(u8, bool)> {
+    let mut req = [0u8; 20];
+    req[0] = 0x11;
+    req[1] = dev_idx;
+    req[2] = feat_idx;
+    req[3] = sw_id & 0x0F; // Function 0: getAdcMeasurement
+
+    device.write(&req).ok()?;
+    let mut resp = [0u8; 20];
+    for _ in 0..5 {
+        let Ok(n) = device.read_timeout(&mut resp, 40) else {
+            break;
+        };
+        if n < 7 || resp[0] != 0x11 || resp[1] != dev_idx {
+            continue;
+        }
+        if resp[2] == 0xFF {
+            return None;
+        }
+        if resp[2] == feat_idx && (resp[3] & 0x0F) == (sw_id & 0x0F) {
+            let mv = u16::from_be_bytes([resp[4], resp[5]]);
+            let flags = resp[6];
+            if mv == 0 || flags == 0 {
+                return None;
+            }
+            let charging = (flags & 0x02) != 0 || flags == 0x03 || flags == 0x07;
+            let pct = (((mv as i32 - 3500) * 100) / 700).clamp(0, 100) as u8;
+            return Some((pct, charging));
+        }
+    }
+    None
+}
+
 impl LogitechHidppCollector {
     pub fn new() -> Self {
         Self
@@ -548,15 +627,11 @@ Origin: file://\r\n\r\n";
 
     /// Fallback query directly via Logitech HID++ 2.0 (when G HUB is closed or not installed).
     fn query_direct_hidpp() -> Vec<DeviceBattery> {
-        let mut devices = Vec::new();
-        let api = match HidApi::new() {
-            Ok(api) => api,
-            Err(_) => return devices,
-        };
+        with_hid_api(move |api| {
+            let mut devices = Vec::new();
+            let mut seen_keys = std::collections::HashSet::new();
 
-        let mut seen_keys = std::collections::HashSet::new();
-
-        for dev_info in api.device_list() {
+            for dev_info in api.device_list() {
             if dev_info.vendor_id() != 0x046D {
                 continue;
             }
@@ -582,7 +657,8 @@ Origin: file://\r\n\r\n";
                     continue;
                 }
 
-                // Prefer Unified Battery 0x1004 (function 1 = get_status), fallback 0x1000 (function 0)
+                // Prefer Unified Battery 0x1004 (function 1 = get_status),
+                // fallback 0x1000 (function 0), then 0x1001 (BatteryVoltage, used by G733/G935/G533)
                 let battery_opt = if let Some(feat_1004) =
                     query_hidpp_feature_index(&device, dev_idx, 0x10, 0x04, sw_id)
                 {
@@ -591,6 +667,14 @@ Origin: file://\r\n\r\n";
                     query_hidpp_feature_index(&device, dev_idx, 0x10, 0x00, sw_id)
                 {
                     query_hidpp_battery_feature(&device, dev_idx, feat_1000, 0, sw_id, false)
+                } else if let Some(feat_1001) =
+                    query_hidpp_feature_index(&device, dev_idx, 0x10, 0x01, sw_id)
+                {
+                    query_hidpp_voltage_feature(&device, dev_idx, feat_1001, sw_id)
+                } else if let Some(feat_1f20) =
+                    query_hidpp_feature_index(&device, dev_idx, 0x1F, 0x20, sw_id)
+                {
+                    query_hidpp_adc_1f20_feature(&device, dev_idx, feat_1f20, sw_id)
                 } else {
                     None
                 };
@@ -612,8 +696,9 @@ Origin: file://\r\n\r\n";
                 }
             }
         }
-
-        devices
+            devices
+        })
+        .unwrap_or_default()
     }
 }
 
