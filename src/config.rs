@@ -397,7 +397,21 @@ pub fn detect_windows_system_is_light() -> bool {
     false
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn detect_windows_system_is_light() -> bool {
+    std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleInterfaceStyle"])
+        .output()
+        .map(|o| {
+            !o.status.success()
+                || !String::from_utf8_lossy(&o.stdout)
+                    .trim()
+                    .eq_ignore_ascii_case("Dark")
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn detect_windows_system_is_light() -> bool {
     false
 }

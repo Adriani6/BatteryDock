@@ -1,8 +1,13 @@
-use tray_icon::menu::{Menu, MenuId, MenuItem};
+use crate::battery::{DeviceBattery, DeviceType};
+use tray_icon::menu::{Menu, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 pub struct SystemTray {
     _tray_icon: TrayIcon,
+    menu: Menu,
+    device_items: Vec<MenuItem>,
+    no_devices_item: MenuItem,
+    _separator: PredefinedMenuItem,
     _settings_item: MenuItem,
     _refresh_item: MenuItem,
     _reset_item: MenuItem,
@@ -26,7 +31,7 @@ impl SystemTray {
         for y in 0..height {
             for x in 0..width {
                 let idx = ((y * width + x) * 4) as usize;
-                // Outer battery border: 4..28 x, 8..24 y
+                // Outer battery border: 4..26 x, 9..23 y
                 let in_shell = (4..=26).contains(&x) && (9..=23).contains(&y);
                 let on_shell_border = (x == 4 || x == 26 || y == 9 || y == 23) && in_shell;
                 let in_tip = (27..=28).contains(&x) && (13..=19).contains(&y);
@@ -50,6 +55,8 @@ impl SystemTray {
         let icon = Icon::from_rgba(rgba, width, height)?;
 
         let menu = Menu::new();
+        let no_devices_item = MenuItem::new("No devices connected", false, None);
+        let separator = PredefinedMenuItem::separator();
         let settings_item = MenuItem::new("⚙ Settings", true, None);
         let refresh_item = MenuItem::new("🔄 Refresh Devices", true, None);
         let reset_item = MenuItem::new("📌 Reset Dock Position", true, None);
@@ -62,20 +69,30 @@ impl SystemTray {
         let restart_id = restart_item.id().clone();
         let quit_id = quit_item.id().clone();
 
+        #[cfg(target_os = "macos")]
+        {
+            menu.append(&no_devices_item)?;
+            menu.append(&separator)?;
+        }
         menu.append(&settings_item)?;
         menu.append(&refresh_item)?;
+        #[cfg(not(target_os = "macos"))]
         menu.append(&reset_item)?;
         menu.append(&restart_item)?;
         menu.append(&quit_item)?;
 
         let tray_icon = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_tooltip("BatteryDock - Peripheral Battery Monitor")
             .with_icon(icon)
             .build()?;
 
         Ok(Self {
             _tray_icon: tray_icon,
+            menu,
+            device_items: Vec::new(),
+            no_devices_item,
+            _separator: separator,
             _settings_item: settings_item,
             _refresh_item: refresh_item,
             _reset_item: reset_item,
@@ -94,7 +111,122 @@ impl SystemTray {
     pub fn set_title(&self, title: Option<&str>) {
         #[cfg(target_os = "macos")]
         {
-            let _ = self._tray_icon.set_title(title);
+            self._tray_icon.set_title(title);
         }
     }
+
+    #[allow(dead_code)]
+    #[allow(unused_variables)]
+    pub fn update_devices(&mut self, devices: &[DeviceBattery], show_percentage_text: bool) {
+        #[cfg(target_os = "macos")]
+        {
+            // 1. Update compact Menu Bar title next to the battery icon
+            if devices.is_empty() || !show_percentage_text {
+                self._tray_icon.set_title::<&str>(None);
+            } else {
+                let parts: Vec<String> = devices
+                    .iter()
+                    .take(3)
+                    .map(|d| {
+                        let bolt = if d.is_charging { "⚡" } else { "" };
+                        format!("{}%{}", d.percentage, bolt)
+                    })
+                    .collect();
+                let suffix = if devices.len() > 3 { " …" } else { "" };
+                let title = format!(" {}{}", parts.join(" · "), suffix);
+                self._tray_icon.set_title(Some(&title));
+            }
+
+            // 2. Rebuild dynamic device rows at the top of the Menu Bar dropdown
+            for old in self.device_items.drain(..) {
+                let _ = self.menu.remove(&old);
+            }
+            let _ = self.menu.remove(&self.no_devices_item);
+
+            if devices.is_empty() {
+                let _ = self.menu.insert(&self.no_devices_item, 0);
+            } else {
+                for (idx, dev) in devices.iter().enumerate() {
+                    let emoji = match dev.device_type {
+                        DeviceType::Mouse => "🖱",
+                        DeviceType::Keyboard => "⌨",
+                        DeviceType::Headset => "🎧",
+                        DeviceType::Gamepad => "🎮",
+                        DeviceType::VRHeadset => "🥽",
+                        _ => "🔋",
+                    };
+                    let bolt = if dev.is_charging { " ⚡" } else { "" };
+                    let label = format!("{} {} — {}%{}", emoji, dev.name, dev.percentage, bolt);
+                    let item = MenuItem::new(label, false, None);
+                    let _ = self.menu.insert(&item, idx);
+                    self.device_items.push(item);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos_tray_bridge {
+    use super::SystemTray;
+    use crate::battery::DeviceBattery;
+    use std::cell::RefCell;
+    use std::sync::{Mutex, OnceLock};
+
+    extern "C" {
+        fn pthread_main_np() -> i32;
+    }
+
+    thread_local! {
+        static MACOS_TRAY: RefCell<Option<SystemTray>> = const { RefCell::new(None) };
+    }
+
+    static LAST_SNAPSHOT: OnceLock<Mutex<(Vec<(String, u8, bool)>, bool)>> = OnceLock::new();
+
+    pub fn register(tray: SystemTray) {
+        MACOS_TRAY.with(|cell| {
+            *cell.borrow_mut() = Some(tray);
+        });
+    }
+
+    pub fn update(devices: Vec<DeviceBattery>, show_percentage_text: bool) {
+        let key: Vec<(String, u8, bool)> = devices
+            .iter()
+            .map(|d| (d.name.clone(), d.percentage, d.is_charging))
+            .collect();
+        let state_mtx = LAST_SNAPSHOT.get_or_init(|| Mutex::new((Vec::new(), true)));
+        if let Ok(mut prev) = state_mtx.lock() {
+            if prev.0 == key && prev.1 == show_percentage_text {
+                return;
+            }
+            *prev = (key, show_percentage_text);
+        }
+
+        let is_main = unsafe { pthread_main_np() != 0 };
+        if is_main {
+            MACOS_TRAY.with(|cell| {
+                if let Some(t) = cell.borrow_mut().as_mut() {
+                    t.update_devices(&devices, show_percentage_text);
+                }
+            });
+        } else {
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                MACOS_TRAY.with(|cell| {
+                    if let Some(t) = cell.borrow_mut().as_mut() {
+                        t.update_devices(&devices, show_percentage_text);
+                    }
+                });
+            });
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn register_macos_tray(tray: SystemTray) {
+    macos_tray_bridge::register(tray);
+}
+
+#[cfg(target_os = "macos")]
+pub fn update_macos_tray(devices: Vec<DeviceBattery>, show_percentage_text: bool) {
+    macos_tray_bridge::update(devices, show_percentage_text);
 }

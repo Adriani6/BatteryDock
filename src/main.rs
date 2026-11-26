@@ -261,6 +261,21 @@ fn sync_dock_window_once(
     let (mut final_rect, mut final_w, mut final_h, mut is_game_hud, mut should_be_visible) =
         resolve_layout(&params);
 
+    #[cfg(target_os = "macos")]
+    {
+        // On macOS, BatteryDock lives natively in the Menu Bar by default;
+        // only show the floating pill window in Custom mode or Game Overlay HUD mode.
+        if !is_game_hud && params.mode != DockPositionMode::Custom {
+            should_be_visible = false;
+        }
+        if let Some(eng) = engine {
+            let show_pct = AppConfig::try_load()
+                .map(|c| c.show_percentage_text)
+                .unwrap_or(true);
+            ui::tray::update_macos_tray(eng.latest_snapshot(), show_pct);
+        }
+    }
+
     if should_be_visible && !currently_visible {
         if let Some(eng) = engine {
             params = refresh_layout_from_disk_and_engine(sync, eng);
@@ -323,7 +338,20 @@ impl BatteryDockApp {
                 #[cfg(windows)]
                 RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
                 #[cfg(target_os = "macos")]
-                RawWindowHandle::AppKit(appkit) => Some(appkit.ns_window.as_ptr() as isize),
+                RawWindowHandle::AppKit(appkit) => unsafe {
+                    let ns_view = appkit.ns_view.as_ptr() as *const objc2::runtime::AnyObject;
+                    if ns_view.is_null() {
+                        None
+                    } else {
+                        let ns_window: *const objc2::runtime::AnyObject =
+                            objc2::msg_send![ns_view, window];
+                        if ns_window.is_null() {
+                            None
+                        } else {
+                            Some(ns_window as isize)
+                        }
+                    }
+                },
                 _ => None,
             })
             .unwrap_or(0);
@@ -392,7 +420,13 @@ impl BatteryDockApp {
             (None, None, None, None, None)
         };
 
-        // Dedicated System Tray listener thread (works even while dock is SW_HIDE in fullscreen apps)
+        #[cfg(target_os = "macos")]
+        let tray = {
+            if let Some(t) = tray {
+                ui::tray::register_macos_tray(t);
+            }
+            None
+        };
         std::thread::spawn(move || {
             let menu_rx = tray_icon::menu::MenuEvent::receiver();
             let tray_rx = tray_icon::TrayIconEvent::receiver();
@@ -571,6 +605,15 @@ impl eframe::App for BatteryDockApp {
 
         // Toggle native click-through when in Gaming / Fullscreen HUD Overlay mode
         let in_game_hud = self.sync.is_game_overlay_active.load(Ordering::Acquire);
+        #[cfg(target_os = "macos")]
+        {
+            let show_floating =
+                in_game_hud || self.config.position_mode == DockPositionMode::Custom;
+            if !show_floating {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                set_window_visible_noactivate(self.our_hwnd, false);
+            }
+        }
         let want_passthrough = in_game_hud && self.config.game_overlay_click_through;
         if want_passthrough != self.last_mouse_passthrough {
             self.last_mouse_passthrough = want_passthrough;
@@ -747,6 +790,11 @@ fn main() -> eframe::Result<()> {
         (100.0, 100.0)
     };
 
+    #[cfg(target_os = "macos")]
+    let start_visible = initial_config.position_mode == DockPositionMode::Custom;
+    #[cfg(not(target_os = "macos"))]
+    let start_visible = true;
+
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("BatteryDock")
@@ -757,7 +805,8 @@ fn main() -> eframe::Result<()> {
             .with_inner_size([initial_width, initial_height])
             .with_position([start_x_logical, start_y_logical])
             .with_taskbar(false)
-            .with_active(false),
+            .with_active(false)
+            .with_visible(start_visible),
         ..Default::default()
     };
 

@@ -291,6 +291,7 @@ unsafe fn get_process_exe_lower(pid: u32) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 unsafe fn is_window_cloaked(hwnd: HWND) -> bool {
     let mut cloaked: u32 = 0;
     let hr = DwmGetWindowAttribute(
@@ -302,6 +303,7 @@ unsafe fn is_window_cloaked(hwnd: HWND) -> bool {
     hr.is_ok() && cloaked != 0
 }
 
+#[cfg(windows)]
 unsafe fn get_effective_window_rect(hwnd: HWND) -> Option<RECT> {
     let mut ext = RECT::default();
     if DwmGetWindowAttribute(
@@ -325,6 +327,7 @@ unsafe fn get_effective_window_rect(hwnd: HWND) -> Option<RECT> {
     }
 }
 
+#[allow(dead_code)]
 unsafe fn is_shell_desktop_or_overlay_class(class_lower: &str) -> bool {
     matches!(
         class_lower,
@@ -533,7 +536,12 @@ impl TaskbarGeometry {
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    pub fn detect() -> Option<Self> {
+        super::macos_taskbar::detect()
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn detect() -> Option<Self> {
         Some(Self {
             taskbar_rect: RECT {
@@ -674,7 +682,12 @@ impl TaskbarGeometry {
         results
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    pub fn detect_all() -> Vec<MonitorTaskbarGeometry> {
+        super::macos_taskbar::detect_all()
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn detect_all() -> Vec<MonitorTaskbarGeometry> {
         if let Some(geom) = Self::detect() {
             vec![MonitorTaskbarGeometry {
@@ -751,7 +764,12 @@ impl TaskbarGeometry {
         unsafe { !MonitorFromRect(&rc, MONITOR_DEFAULTTONULL).is_invalid() }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    pub fn is_custom_rect_on_any_monitor(x: f32, y: f32, w: f32, h: f32) -> bool {
+        super::macos_taskbar::is_custom_rect_on_any_monitor(x, y, w, h)
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn is_custom_rect_on_any_monitor(x: f32, y: f32, _w: f32, _h: f32) -> bool {
         x >= 0.0 && y >= 0.0
     }
@@ -764,7 +782,12 @@ impl TaskbarGeometry {
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    pub fn dpi_scale_for_rect(rect: RECT) -> f32 {
+        super::macos_taskbar::dpi_scale_for_rect(rect)
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     pub fn dpi_scale_for_rect(_rect: RECT) -> f32 {
         1.0
     }
@@ -1625,63 +1648,72 @@ pub fn show_dock_context_menu(hwnd_val: isize, lang: Language) -> Option<DockCon
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub use super::macos_taskbar::{
+    apply_overlay_ex_style, ensure_window_above_monitor_taskbar, ensure_window_above_taskbar,
+    ensure_window_topmost_standalone, get_active_foreground_monitor_info, get_cursor_physical_pos,
+    get_window_physical_rect, is_hotkey_currently_pressed, is_primary_mouse_button_down,
+    is_window_visible_win32, make_window_transparent, set_window_physical_pos,
+    set_window_physical_rect, set_window_visible_noactivate, show_dock_context_menu,
+};
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn apply_overlay_ex_style(_hwnd_val: isize) {}
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn make_window_transparent(_hwnd_val: isize) {}
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn ensure_window_above_taskbar(_our_hwnd_val: isize, _tb_hwnd_val: isize) {}
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn ensure_window_above_monitor_taskbar(_our_hwnd_val: isize, _target_rect: RECT) {}
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn ensure_window_topmost_standalone(_our_hwnd_val: isize) {}
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn get_active_foreground_monitor_info(fallback_rect: RECT, fallback_dpi: f32) -> (RECT, f32) {
     (fallback_rect, fallback_dpi)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn is_hotkey_currently_pressed(_hotkey: &OverlayHotkey) -> bool {
     false
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn get_window_physical_rect(_hwnd_val: isize) -> Option<RECT> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn set_window_physical_rect(_hwnd_val: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn get_cursor_physical_pos() -> Option<(i32, i32)> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn set_window_physical_pos(_hwnd_val: isize, _x: i32, _y: i32) {}
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn is_window_visible_win32(_hwnd_val: isize) -> bool {
     true
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn set_window_visible_noactivate(_hwnd_val: isize, _visible: bool) -> bool {
     true
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn is_primary_mouse_button_down() -> bool {
     false
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn show_dock_context_menu(_hwnd_val: isize, _lang: Language) -> Option<DockContextMenuAction> {
     None
 }

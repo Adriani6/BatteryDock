@@ -215,7 +215,70 @@ impl Language {
             let lang_id = unsafe { GetUserDefaultUILanguage() };
             (Self::from_windows_lang_id(lang_id), lang_id)
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            let locale = std::process::Command::new("defaults")
+                .args(["read", "-g", "AppleLocale"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .filter(|s| !s.is_empty())
+                .or_else(|| std::env::var("LANG").ok())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+
+            let detected = if locale.starts_with("es") {
+                Some(Language::Spanish)
+            } else if locale.starts_with("ar") {
+                Some(Language::Arabic)
+            } else if locale.starts_with("cs") {
+                Some(Language::Czech)
+            } else if locale.starts_with("de") {
+                Some(Language::German)
+            } else if locale.starts_with("fr") {
+                Some(Language::French)
+            } else if locale.starts_with("hi") {
+                Some(Language::Hindi)
+            } else if locale.starts_with("id") {
+                Some(Language::Indonesian)
+            } else if locale.starts_with("it") {
+                Some(Language::Italian)
+            } else if locale.starts_with("ja") {
+                Some(Language::Japanese)
+            } else if locale.starts_with("ko") {
+                Some(Language::Korean)
+            } else if locale.starts_with("nl") {
+                Some(Language::Dutch)
+            } else if locale.starts_with("pl") {
+                Some(Language::Polish)
+            } else if locale.starts_with("pt") {
+                Some(Language::PortugueseBR)
+            } else if locale.starts_with("ru") {
+                Some(Language::Russian)
+            } else if locale.starts_with("sv") {
+                Some(Language::Swedish)
+            } else if locale.starts_with("tr") {
+                Some(Language::Turkish)
+            } else if locale.starts_with("uk") {
+                Some(Language::Ukrainian)
+            } else if locale.starts_with("vi") {
+                Some(Language::Vietnamese)
+            } else if locale.starts_with("zh-hant")
+                || locale.starts_with("zh_tw")
+                || locale.starts_with("zh_hk")
+            {
+                Some(Language::ChineseTraditional)
+            } else if locale.starts_with("zh") {
+                Some(Language::ChineseSimplified)
+            } else if locale.starts_with("en") {
+                Some(Language::English)
+            } else {
+                None
+            };
+            (detected, 0)
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             (Some(Language::English), 0x0409)
         }

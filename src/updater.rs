@@ -418,15 +418,25 @@ mod tests {
                 {
                     "name": "BatteryDock-Setup-v0.1.12.exe",
                     "browser_download_url": "https://github.com/jorjanion/BatteryDock/releases/download/v0.1.12/BatteryDock-Setup-v0.1.12.exe"
+                },
+                {
+                    "name": "BatteryDock-macOS.dmg",
+                    "browser_download_url": "https://github.com/jorjanion/BatteryDock/releases/download/v0.1.12/BatteryDock-macOS.dmg"
                 }
             ]
         }"#;
 
         let info = parse_github_release_json(sample).expect("Should parse");
         assert_eq!(info.tag_name, "v0.1.12");
+        #[cfg(windows)]
         assert_eq!(
             info.installer_url,
             Some("https://github.com/jorjanion/BatteryDock/releases/download/v0.1.12/BatteryDock-Setup-v0.1.12.exe".to_string())
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            info.installer_url,
+            Some("https://github.com/jorjanion/BatteryDock/releases/download/v0.1.12/BatteryDock-macOS.dmg".to_string())
         );
     }
 }

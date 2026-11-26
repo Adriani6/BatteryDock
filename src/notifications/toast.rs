@@ -62,6 +62,7 @@ fn ensure_toast_window_class() -> Result<u16, u32> {
 
 /// Copies `text` into a fixed UTF-16 Win32 buffer, always guaranteeing a trailing NUL (`0`)
 /// and never leaving a dangling UTF-16 high surrogate at the truncation boundary.
+#[cfg(windows)]
 pub fn copy_wide_truncated(dst: &mut [u16], text: &str) {
     dst.fill(0);
     if dst.is_empty() {
@@ -83,6 +84,7 @@ pub fn copy_wide_truncated(dst: &mut [u16], text: &str) {
 
 /// Displays a desktop notification via a valid hidden helper `HWND`, `NIM_ADD`, brief hold
 /// while pumping messages, and clean `NIM_DELETE` + `DestroyWindow`.
+#[cfg(windows)]
 pub fn show_toast_with_hold(
     title: &str,
     message: &str,
