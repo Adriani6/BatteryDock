@@ -40,6 +40,8 @@ windows = { version = "0.58", features = [
     "Win32_Media_Audio",
     "Win32_Graphics_Dwm",
     "Win32_UI_HiDpi",
+    "Win32_UI_Accessibility",
+    "Win32_System_Com",
     "Devices_Bluetooth",
     "Devices_Bluetooth_GenericAttributeProfile",
     "Devices_Enumeration",

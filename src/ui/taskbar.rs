@@ -36,8 +36,25 @@ unsafe extern "system" fn monitor_enum_proc(
     BOOL(1)
 }
 #[cfg(windows)]
+use std::collections::HashMap;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+#[cfg(windows)]
+use std::sync::{Mutex, OnceLock};
+#[cfg(windows)]
+use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+#[cfg(windows)]
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_ButtonControlTypeId,
 };
 #[cfg(windows)]
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -77,6 +94,8 @@ pub struct RECT {
 pub struct TaskbarGeometry {
     pub taskbar_rect: RECT,
     pub tray_rect: Option<RECT>,
+    pub apps_right: Option<i32>,
+    pub is_secondary: bool,
     #[allow(dead_code)]
     pub taskbar_hwnd: isize,
     #[allow(dead_code)]
@@ -450,6 +469,212 @@ unsafe fn find_secondary_taskbar_for_monitor(target_monitor: HMONITOR) -> HWND {
     search.found_hwnd
 }
 
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy)]
+struct CachedTaskbarUiaBounds {
+    tray_left: Option<i32>,
+    apps_right: Option<i32>,
+    updated_at: Instant,
+}
+
+#[cfg(windows)]
+static TASKBAR_UIA_CACHE: OnceLock<Mutex<HashMap<isize, CachedTaskbarUiaBounds>>> = OnceLock::new();
+#[cfg(windows)]
+static TASKBAR_UIA_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+fn is_tray_or_clock_uia_element(id_lower: &str, cls_lower: &str) -> bool {
+    const TRAY_TOKENS: &[&str] = &[
+        "clock",
+        "systemtray",
+        "notification",
+        "trayclock",
+        "traynotify",
+        "overflow",
+        "chevron",
+        "showdesktop",
+    ];
+    TRAY_TOKENS
+        .iter()
+        .any(|tok| id_lower.contains(tok) || cls_lower.contains(tok))
+}
+
+#[cfg(windows)]
+fn is_taskbar_app_or_start_uia_element(id_lower: &str, cls_lower: &str) -> bool {
+    const APP_TOKENS: &[&str] = &[
+        "start",
+        "search",
+        "taskview",
+        "widgets",
+        "copilot",
+        "chat",
+        "tasklist",
+        "appid:",
+        "experiencetogglebutton",
+    ];
+    APP_TOKENS
+        .iter()
+        .any(|tok| id_lower.contains(tok) || cls_lower.contains(tok))
+}
+
+#[cfg(windows)]
+unsafe fn probe_taskbar_uia_bounds_sync(
+    hwnd_val: isize,
+    tb: RECT,
+    scale: f32,
+    detect_tray: bool,
+    is_secondary: bool,
+) -> (Option<i32>, Option<i32>) {
+    if hwnd_val == 0 || tb.right <= tb.left {
+        return (None, None);
+    }
+
+    let com_hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+    let com_initialized = com_hr.is_ok();
+
+    let result = (|| -> Option<(Option<i32>, Option<i32>)> {
+        let uia: IUIAutomation =
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let root = uia
+            .ElementFromHandle(HWND(hwnd_val as *mut c_void))
+            .ok()?;
+        let cond = uia.CreateTrueCondition().ok()?;
+        let elements = root.FindAll(TreeScope_Descendants, &cond).ok()?;
+        let count = elements.Length().ok()?;
+
+        let tb_w = (tb.right - tb.left) as f32;
+        let max_elem_w = (tb_w * 0.65).max(200.0 * scale);
+        let min_tray_left = tb.left + (tb_w * 0.45) as i32;
+        let fallback_tray_left =
+            tb.right - (if is_secondary { 108.0 } else { 290.0 } * scale) as i32;
+
+        let mut tray_left: Option<i32> = None;
+        let mut candidates: Vec<(i32, i32, bool, bool)> = Vec::new();
+
+        for i in 0..count {
+            let Ok(el) = elements.GetElement(i) else {
+                continue;
+            };
+            let Ok(br) = el.CurrentBoundingRectangle() else {
+                continue;
+            };
+            let el_left = br.left;
+            let el_right = br.right;
+            let el_top = br.top;
+            let el_bottom = br.bottom;
+            let el_w = (el_right - el_left) as f32;
+
+            if el_right <= el_left
+                || el_bottom <= el_top
+                || el_w <= 1.0
+                || el_w > max_elem_w
+                || el_right < tb.left
+                || el_left > tb.right
+            {
+                continue;
+            }
+
+            let id_lower = el
+                .CurrentAutomationId()
+                .map(|s| s.to_string().to_lowercase())
+                .unwrap_or_default();
+            let cls_lower = el
+                .CurrentClassName()
+                .map(|s| s.to_string().to_lowercase())
+                .unwrap_or_default();
+            let is_button = el
+                .CurrentControlType()
+                .map(|ct| ct == UIA_ButtonControlTypeId)
+                .unwrap_or(false);
+
+            let is_tray = is_tray_or_clock_uia_element(&id_lower, &cls_lower);
+            if detect_tray
+                && is_tray
+                && el_left > min_tray_left
+                && el_left < tb.right
+                && el_w < 350.0 * scale
+            {
+                tray_left = Some(tray_left.map_or(el_left, |cur| cur.min(el_left)));
+            }
+
+            if !is_tray {
+                let is_app = is_taskbar_app_or_start_uia_element(&id_lower, &cls_lower)
+                    || (is_button && el_w <= 180.0 * scale);
+                if is_app && el_left >= tb.left - 4 {
+                    candidates.push((el_left, el_right, true, is_button));
+                }
+            }
+        }
+
+        let tray_bound = tray_left.unwrap_or(fallback_tray_left);
+        let apps_right = candidates
+            .into_iter()
+            .filter(|&(_l, r, _app, _btn)| r <= tray_bound - (4.0 * scale) as i32)
+            .map(|(_l, r, _app, _btn)| r)
+            .max();
+
+        Some((tray_left, apps_right))
+    })();
+
+    if com_initialized {
+        CoUninitialize();
+    }
+
+    result.unwrap_or((None, None))
+}
+
+#[cfg(windows)]
+fn get_cached_taskbar_uia_bounds(
+    hwnd_val: isize,
+    tb: RECT,
+    scale: f32,
+    detect_tray: bool,
+    is_secondary: bool,
+) -> (Option<i32>, Option<i32>) {
+    if hwnd_val == 0 {
+        return (None, None);
+    }
+
+    let cache = TASKBAR_UIA_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut needs_refresh = true;
+    let mut cached = (None, None);
+
+    if let Ok(guard) = cache.try_lock() {
+        if let Some(entry) = guard.get(&hwnd_val) {
+            cached = (entry.tray_left, entry.apps_right);
+            if entry.updated_at.elapsed() < Duration::from_millis(1500) {
+                needs_refresh = false;
+            }
+        }
+    }
+
+    if needs_refresh
+        && TASKBAR_UIA_IN_FLIGHT
+            .compare_exchange(false, true, AtomicOrdering::AcqRel, AtomicOrdering::Acquire)
+            .is_ok()
+    {
+        std::thread::spawn(move || {
+            let (tray_left, apps_right) = unsafe {
+                probe_taskbar_uia_bounds_sync(hwnd_val, tb, scale, detect_tray, is_secondary)
+            };
+            let cache = TASKBAR_UIA_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+            if let Ok(mut guard) = cache.lock() {
+                guard.insert(
+                    hwnd_val,
+                    CachedTaskbarUiaBounds {
+                        tray_left,
+                        apps_right,
+                        updated_at: Instant::now(),
+                    },
+                );
+            }
+            TASKBAR_UIA_IN_FLIGHT.store(false, AtomicOrdering::Release);
+        });
+    }
+
+    cached
+}
+
 impl TaskbarGeometry {
     #[cfg(windows)]
     pub fn detect() -> Option<Self> {
@@ -480,9 +705,28 @@ impl TaskbarGeometry {
                         }
                         let hmon = MonitorFromWindow(taskbar_hwnd, MONITOR_DEFAULTTOPRIMARY);
                         let (monitor_rect, dpi_scale) = get_monitor_rect_and_scale(hmon);
+                        let (uia_tray_left, apps_right) = get_cached_taskbar_uia_bounds(
+                            taskbar_hwnd.0 as isize,
+                            taskbar_rect,
+                            dpi_scale,
+                            tray_rect.is_none(),
+                            false,
+                        );
+                        if tray_rect.is_none() {
+                            if let Some(tl) = uia_tray_left {
+                                tray_rect = Some(RECT {
+                                    left: tl,
+                                    top: taskbar_rect.top,
+                                    right: taskbar_rect.right,
+                                    bottom: taskbar_rect.bottom,
+                                });
+                            }
+                        }
                         return Some(Self {
                             taskbar_rect,
                             tray_rect,
+                            apps_right,
+                            is_secondary: false,
                             taskbar_hwnd: taskbar_hwnd.0 as isize,
                             monitor_rect,
                             dpi_scale,
@@ -503,6 +747,8 @@ impl TaskbarGeometry {
                 return Some(Self {
                     taskbar_rect: abd.rc,
                     tray_rect: None,
+                    apps_right: None,
+                    is_secondary: false,
                     taskbar_hwnd: 0,
                     monitor_rect,
                     dpi_scale,
@@ -521,6 +767,8 @@ impl TaskbarGeometry {
                         bottom: screen_h,
                     },
                     tray_rect: None,
+                    apps_right: None,
+                    is_secondary: false,
                     taskbar_hwnd: 0,
                     monitor_rect: RECT {
                         left: 0,
@@ -556,6 +804,8 @@ impl TaskbarGeometry {
                 right: 1920,
                 bottom: 28,
             }),
+            apps_right: None,
+            is_secondary: false,
             taskbar_hwnd: 0,
             monitor_rect: RECT {
                 left: 0,
@@ -614,6 +864,8 @@ impl TaskbarGeometry {
                             bottom: mi.rcMonitor.bottom,
                         },
                         tray_rect: None,
+                        apps_right: None,
+                        is_secondary: false,
                         taskbar_hwnd: 0,
                         monitor_rect: mi.rcMonitor,
                         dpi_scale,
@@ -627,16 +879,18 @@ impl TaskbarGeometry {
                     });
                 } else {
                     let secondary_tb = find_secondary_taskbar_for_monitor(hmon);
-                    let (taskbar_rect, taskbar_hwnd, tray_rect) = if !secondary_tb.0.is_null() && IsWindow(secondary_tb).as_bool() {
+                    let (taskbar_rect, taskbar_hwnd, tray_rect, apps_right) = if !secondary_tb.0.is_null() && IsWindow(secondary_tb).as_bool() {
                         let mut r = RECT::default();
                         if GetWindowRect(secondary_tb, &mut r).is_ok() && r.right > r.left {
                             let mut tray_r = None;
+                            let max_tray_w = (((r.right - r.left) as f32) * 0.55) as i32;
                             let mut child = FindWindowExW(secondary_tb, HWND(std::ptr::null_mut()), None, None).ok();
                             while let Some(ch) = child {
                                 if !ch.0.is_null() {
                                     let mut cr = RECT::default();
                                     if GetWindowRect(ch, &mut cr).is_ok()
                                         && cr.right > cr.left
+                                        && (cr.right - cr.left) < max_tray_w
                                         && cr.right >= r.right - (25.0 * dpi_scale) as i32
                                         && cr.left > r.left + (50.0 * dpi_scale) as i32
                                     {
@@ -646,11 +900,29 @@ impl TaskbarGeometry {
                                 }
                                 child = FindWindowExW(secondary_tb, ch, None, None).ok();
                             }
-                            (r, secondary_tb.0 as isize, tray_r)
+                            let (uia_tray_left, apps_r) = get_cached_taskbar_uia_bounds(
+                                secondary_tb.0 as isize,
+                                r,
+                                dpi_scale,
+                                tray_r.is_none(),
+                                true,
+                            );
+                            if tray_r.is_none() {
+                                if let Some(tl) = uia_tray_left {
+                                    tray_r = Some(RECT {
+                                        left: tl,
+                                        top: r.top,
+                                        right: r.right,
+                                        bottom: r.bottom,
+                                    });
+                                }
+                            }
+                            (r, secondary_tb.0 as isize, tray_r, apps_r)
                         } else {
                             (
                                 Self::fallback_taskbar_rect_for_monitor(mi.rcMonitor, mi.rcWork, dpi_scale),
                                 0,
+                                None,
                                 None,
                             )
                         }
@@ -658,6 +930,7 @@ impl TaskbarGeometry {
                         (
                             Self::fallback_taskbar_rect_for_monitor(mi.rcMonitor, mi.rcWork, dpi_scale),
                             0,
+                            None,
                             None,
                         )
                     };
@@ -670,6 +943,8 @@ impl TaskbarGeometry {
                         geometry: TaskbarGeometry {
                             taskbar_rect,
                             tray_rect,
+                            apps_right,
+                            is_secondary: true,
                             taskbar_hwnd,
                             monitor_rect: mi.rcMonitor,
                             dpi_scale,
@@ -832,22 +1107,26 @@ impl TaskbarGeometry {
         let clamped_h = phys_h.min((tb_h - 4.0).max(16.0));
         let center_y = tb.top as f32 + (tb_h - clamped_h) / 2.0;
 
+        let fallback_tray_reserve = if self.is_secondary {
+            108.0 * scale
+        } else {
+            290.0 * scale
+        };
+        let min_tray_left = tb.left + (if self.is_secondary { 60.0 } else { 120.0 } * scale) as i32;
+
         match mode {
             DockPositionMode::TaskbarLeftOfTray => {
-                let target_x = if let Some(tray) = &self.tray_rect {
-                    if tray.right > tray.left
-                        && tray.left > tb.left + (120.0 * scale) as i32
-                        && tray.left < tb.right
-                    {
-                        (tray.left as f32 - phys_w - (12.0 * scale))
-                            .max(tb.left as f32 + (8.0 * scale))
+                let tray_left = if let Some(tray) = &self.tray_rect {
+                    if tray.right > tray.left && tray.left > min_tray_left && tray.left < tb.right {
+                        tray.left as f32
                     } else {
-                        (tb.right as f32 - (290.0 * scale) - phys_w)
-                            .max(tb.left as f32 + (8.0 * scale))
+                        tb.right as f32 - fallback_tray_reserve
                     }
                 } else {
-                    (tb.right as f32 - (290.0 * scale) - phys_w).max(tb.left as f32 + (8.0 * scale))
+                    tb.right as f32 - fallback_tray_reserve
                 };
+                let target_x = (tray_left - phys_w - (12.0 * scale))
+                    .max(tb.left as f32 + (8.0 * scale));
                 (target_x, center_y)
             }
             DockPositionMode::TaskbarRight => {
@@ -873,6 +1152,40 @@ impl TaskbarGeometry {
                 }
             }
         }
+    }
+
+    /// Returns the maximum logical width available for the pill between the taskbar's
+    /// app icons (`apps_right`) and the system tray/clock (`tray_rect`), if known.
+    pub fn available_logical_width(&self, mode: DockPositionMode, scale: f32) -> Option<f32> {
+        if mode != DockPositionMode::TaskbarLeftOfTray {
+            return None;
+        }
+        let scale = scale.clamp(0.75, 4.0);
+        let tb = &self.taskbar_rect;
+        let fallback_tray_reserve = if self.is_secondary {
+            108.0 * scale
+        } else {
+            290.0 * scale
+        };
+        let min_tray_left = tb.left + (if self.is_secondary { 60.0 } else { 120.0 } * scale) as i32;
+        let tray_left = if let Some(tray) = &self.tray_rect {
+            if tray.right > tray.left && tray.left > min_tray_left && tray.left < tb.right {
+                tray.left as f32
+            } else {
+                tb.right as f32 - fallback_tray_reserve
+            }
+        } else {
+            tb.right as f32 - fallback_tray_reserve
+        };
+
+        let apps_right = self.apps_right?;
+        if apps_right <= tb.left || apps_right >= tb.right {
+            return None;
+        }
+        let margin_left = 10.0 * scale;
+        let margin_right = 12.0 * scale;
+        let avail_phys = (tray_left - margin_right) - (apps_right as f32 + margin_left);
+        Some((avail_phys / scale).max(36.0))
     }
 
     /// Checks whether the taskbar on the dock's target monitor is actually visible and unobstructed.
@@ -1879,6 +2192,8 @@ mod tests {
         let geo = TaskbarGeometry {
             taskbar_rect: rect(0, 1392, 2560, 1440),
             tray_rect: Some(rect(2250, 1392, 2560, 1440)),
+            apps_right: None,
+            is_secondary: false,
             taskbar_hwnd: 0,
             monitor_rect: rect(0, 0, 2560, 1440),
             dpi_scale: 1.0,
@@ -1899,6 +2214,8 @@ mod tests {
         let geo_150 = TaskbarGeometry {
             taskbar_rect: rect(0, 1368, 2560, 1440),
             tray_rect: Some(rect(2100, 1368, 2560, 1440)),
+            apps_right: None,
+            is_secondary: false,
             taskbar_hwnd: 0,
             monitor_rect: rect(0, 0, 2560, 1440),
             dpi_scale: 1.5,
@@ -2156,5 +2473,45 @@ mod tests {
         assert!(!monitors.is_empty(), "detect_all should return at least one monitor");
         let primary_count = monitors.iter().filter(|m| m.is_primary).count();
         assert_eq!(primary_count, 1, "Exactly one primary monitor must be detected");
+    }
+
+    #[test]
+    fn test_secondary_monitor_fallback_and_available_width() {
+        // Secondary vertical monitor (1080x1920) without tray_rect: must reserve ~108px (clock+bell),
+        // not 290px (primary full tray).
+        let sec_geo = TaskbarGeometry {
+            taskbar_rect: rect(1920, 1872, 3000, 1920),
+            tray_rect: None,
+            apps_right: Some(2600),
+            is_secondary: true,
+            taskbar_hwnd: 0,
+            monitor_rect: rect(1920, 0, 3000, 1920),
+            dpi_scale: 1.0,
+        };
+
+        let (x, _) = sec_geo.calculate_dock_position_scaled(
+            DockPositionMode::TaskbarLeftOfTray,
+            (180.0, 32.0),
+            (0.0, 0.0),
+            1.0,
+            |_, _, _, _| true,
+        );
+        assert_eq!(x, 3000.0 - 108.0 - 180.0 - 12.0);
+
+        // Available width between apps_right (2600 + 10) and tray_left (3000 - 108 - 12 = 2880) is 270px
+        let avail = sec_geo
+            .available_logical_width(DockPositionMode::TaskbarLeftOfTray, 1.0)
+            .expect("available width expected when apps_right is known");
+        assert_eq!(avail, 270.0);
+
+        // When taskbar icons extend further right (e.g. apps_right = 2800), available width shrinks to 70px
+        let crowded_sec = TaskbarGeometry {
+            apps_right: Some(2800),
+            ..sec_geo
+        };
+        let avail_crowded = crowded_sec
+            .available_logical_width(DockPositionMode::TaskbarLeftOfTray, 1.0)
+            .unwrap();
+        assert_eq!(avail_crowded, 70.0);
     }
 }

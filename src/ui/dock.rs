@@ -8,6 +8,13 @@ use crate::ui::taskbar::{
 use egui::{Color32, CornerRadius, Pos2, Stroke, StrokeKind, Vec2};
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PillCompactLevel {
+    Full,
+    HidePercentages,
+    CompactSummary,
+}
+
 pub struct DockOverlay {
     start_time: Instant,
     drag_anchor: Option<(i32, i32, i32, i32)>,
@@ -40,6 +47,14 @@ impl DockOverlay {
 
     /// Computes the exact logical width of the dock pill matching `render()` pixel-for-pixel.
     pub fn required_width(devices: &[DeviceBattery], config: &AppConfig) -> f32 {
+        Self::required_width_with_pct(devices, config, config.show_percentage_text)
+    }
+
+    fn required_width_with_pct(
+        devices: &[DeviceBattery],
+        config: &AppConfig,
+        show_pct: bool,
+    ) -> f32 {
         let mut w = 8.0_f32; // left padding
         let visible: Vec<&DeviceBattery> = devices
             .iter()
@@ -61,7 +76,6 @@ impl DockOverlay {
                     // space(2) + crisp vector charging lightning bolt (10)
                     w += 2.0 + 10.0;
                 }
-                let show_pct = config.show_percentage_text;
                 if show_pct {
                     w += 3.0 + Self::percentage_label_width(dev.percentage);
                 }
@@ -73,6 +87,47 @@ impl DockOverlay {
         w.max(48.0)
     }
 
+    /// Computes the pill logical width, automatically switching to a narrower compact
+    /// variant if `max_logical_width` is provided and the full pill would exceed it.
+    pub fn required_width_for_max(
+        devices: &[DeviceBattery],
+        config: &AppConfig,
+        max_logical_width: Option<f32>,
+    ) -> (f32, PillCompactLevel) {
+        let full_w = Self::required_width(devices, config);
+        let Some(max_w) = max_logical_width else {
+            return (full_w, PillCompactLevel::Full);
+        };
+        if full_w <= max_w {
+            return (full_w, PillCompactLevel::Full);
+        }
+
+        let visible_count = devices
+            .iter()
+            .filter(|d| !config.is_device_hidden(&d.id))
+            .count();
+
+        if visible_count == 0 {
+            return (36.0, PillCompactLevel::CompactSummary);
+        }
+
+        if config.show_percentage_text {
+            let no_pct_w = Self::required_width_with_pct(devices, config, false);
+            if no_pct_w <= max_w {
+                return (no_pct_w, PillCompactLevel::HidePercentages);
+            }
+        }
+
+        let summary_w = if max_w >= 80.0 && visible_count > 1 {
+            80.0
+        } else if max_w >= 58.0 {
+            58.0
+        } else {
+            36.0
+        };
+        (summary_w, PillCompactLevel::CompactSummary)
+    }
+
     pub fn render(
         &mut self,
         ctx: &egui::Context,
@@ -82,12 +137,36 @@ impl DockOverlay {
         open_settings: &mut bool,
         on_refresh: impl FnOnce(),
     ) {
-        let lang = config.language;
-        self.render_with_context_menu(
+        self.render_with_max_width(
             ctx,
             config,
             devices,
             our_hwnd,
+            None,
+            open_settings,
+            on_refresh,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_with_max_width(
+        &mut self,
+        ctx: &egui::Context,
+        config: &mut AppConfig,
+        devices: &[DeviceBattery],
+        our_hwnd: isize,
+        max_logical_width: Option<f32>,
+        open_settings: &mut bool,
+        on_refresh: impl FnOnce(),
+    ) {
+        let lang = config.language;
+        self.render_with_context_menu_internal(
+            ctx,
+            config,
+            devices,
+            our_hwnd,
+            if our_hwnd != 0 { Some(our_hwnd) } else { None },
+            max_logical_width,
             open_settings,
             on_refresh,
             move |hwnd| show_dock_context_menu(hwnd, lang),
@@ -103,6 +182,28 @@ impl DockOverlay {
         open_settings: &mut bool,
         on_refresh: impl FnOnce(),
     ) {
+        self.render_secondary_with_max_width(
+            ctx,
+            config,
+            devices,
+            menu_hwnd,
+            None,
+            open_settings,
+            on_refresh,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_secondary_with_max_width(
+        &mut self,
+        ctx: &egui::Context,
+        config: &mut AppConfig,
+        devices: &[DeviceBattery],
+        menu_hwnd: isize,
+        max_logical_width: Option<f32>,
+        open_settings: &mut bool,
+        on_refresh: impl FnOnce(),
+    ) {
         let lang = config.language;
         self.render_with_context_menu_internal(
             ctx,
@@ -110,6 +211,7 @@ impl DockOverlay {
             devices,
             menu_hwnd,
             None,
+            max_logical_width,
             open_settings,
             on_refresh,
             move |hwnd| show_dock_context_menu(hwnd, lang),
@@ -133,6 +235,7 @@ impl DockOverlay {
             devices,
             our_hwnd,
             if our_hwnd != 0 { Some(our_hwnd) } else { None },
+            None,
             open_settings,
             on_refresh,
             context_menu_fn,
@@ -147,6 +250,7 @@ impl DockOverlay {
         devices: &[DeviceBattery],
         menu_hwnd: isize,
         drag_hwnd: Option<isize>,
+        max_logical_width: Option<f32>,
         open_settings: &mut bool,
         on_refresh: impl FnOnce(),
         context_menu_fn: impl FnOnce(isize) -> Option<DockContextMenuAction>,
@@ -206,6 +310,9 @@ impl DockOverlay {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.add_space(8.0);
 
+                    let (compact_w, compact_level) =
+                        Self::required_width_for_max(devices, config, max_logical_width);
+
                     let mut visible_devices: Vec<&DeviceBattery> = devices
                         .iter()
                         .filter(|d| !config.is_device_hidden(&d.id))
@@ -213,37 +320,132 @@ impl DockOverlay {
                     visible_devices.sort_by_key(|d| config.device_sort_key(&d.id));
 
                     if visible_devices.is_empty() {
-                        let (icon_rect, _) =
-                            ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
                         let empty_icon_color = if is_light {
                             Color32::from_black_alpha(150)
                         } else {
                             Color32::from_white_alpha(150)
                         };
-                        DevicePainter::paint_device_icon(
-                            ui.painter(),
-                            icon_rect,
-                            DeviceType::Unknown,
-                            empty_icon_color,
-                        );
-                        ui.add_space(6.0);
-                        let label_w = config.language.empty_dock_text_width();
-                        let empty_text_color = if is_light {
-                            Color32::from_black_alpha(175)
+                        if compact_level == PillCompactLevel::CompactSummary {
+                            ui.add_space(2.0);
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                            DevicePainter::paint_device_icon(
+                                ui.painter(),
+                                icon_rect,
+                                DeviceType::Unknown,
+                                empty_icon_color,
+                            );
+                            ui.add_space(2.0);
                         } else {
-                            Color32::from_white_alpha(165)
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                            DevicePainter::paint_device_icon(
+                                ui.painter(),
+                                icon_rect,
+                                DeviceType::Unknown,
+                                empty_icon_color,
+                            );
+                            ui.add_space(6.0);
+                            let label_w = config.language.empty_dock_text_width();
+                            let empty_text_color = if is_light {
+                                Color32::from_black_alpha(175)
+                            } else {
+                                Color32::from_white_alpha(165)
+                            };
+                            ui.add_sized(
+                                Vec2::new(label_w, 16.0),
+                                egui::Label::new(
+                                    egui::RichText::new(config.language.no_devices_connected())
+                                        .size(11.5)
+                                        .color(empty_text_color),
+                                )
+                                .wrap_mode(egui::TextWrapMode::Extend)
+                                .selectable(false),
+                            );
+                            ui.add_space(4.0);
+                        }
+                    } else if compact_level == PillCompactLevel::CompactSummary {
+                        let primary_dev = visible_devices
+                            .iter()
+                            .copied()
+                            .min_by_key(|d| (d.is_asleep, d.percentage))
+                            .unwrap_or(visible_devices[0]);
+                        let icon_color = if is_light {
+                            if primary_dev.is_asleep {
+                                Color32::from_black_alpha(110)
+                            } else if primary_dev.is_charging {
+                                Color32::from_rgb(2, 132, 199)
+                            } else if primary_dev.percentage <= config.critical_battery_threshold {
+                                Color32::from_rgb(220, 38, 38)
+                            } else {
+                                Color32::from_black_alpha(215)
+                            }
+                        } else if primary_dev.is_asleep {
+                            Color32::from_white_alpha(115)
+                        } else if primary_dev.is_charging {
+                            Color32::from_rgb(125, 211, 252)
+                        } else if primary_dev.percentage <= config.critical_battery_threshold {
+                            Color32::from_rgb(239, 68, 68)
+                        } else {
+                            Color32::from_white_alpha(225)
                         };
-                        ui.add_sized(
-                            Vec2::new(label_w, 16.0),
-                            egui::Label::new(
-                                egui::RichText::new(config.language.no_devices_connected())
-                                    .size(11.5)
-                                    .color(empty_text_color),
-                            )
-                            .wrap_mode(egui::TextWrapMode::Extend)
-                            .selectable(false),
-                        );
-                        ui.add_space(4.0);
+
+                        if compact_w < 56.0 {
+                            ui.add_space(2.0);
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                            DevicePainter::paint_device_icon(
+                                ui.painter(),
+                                icon_rect,
+                                primary_dev.device_type,
+                                icon_color,
+                            );
+                            ui.add_space(2.0);
+                        } else {
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(16.0, 16.0), egui::Sense::hover());
+                            DevicePainter::paint_device_icon(
+                                ui.painter(),
+                                icon_rect,
+                                primary_dev.device_type,
+                                icon_color,
+                            );
+                            ui.add_space(3.0);
+                            let (meter_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(23.0, 10.5), egui::Sense::hover());
+                            DevicePainter::paint_battery_meter_themed(
+                                ui.painter(),
+                                meter_rect,
+                                primary_dev.percentage,
+                                primary_dev.is_charging,
+                                config.low_battery_threshold,
+                                config.critical_battery_threshold,
+                                if primary_dev.is_asleep { 0.5 } else { pulse_alpha },
+                                is_light,
+                            );
+                            if compact_w >= 78.0 && visible_devices.len() > 1 {
+                                ui.add_space(4.0);
+                                let extra_color = if is_light {
+                                    Color32::from_black_alpha(185)
+                                } else {
+                                    Color32::from_white_alpha(190)
+                                };
+                                ui.add_sized(
+                                    Vec2::new(18.0, 16.0),
+                                    egui::Label::new(
+                                        egui::RichText::new(format!(
+                                            "+{}",
+                                            visible_devices.len() - 1
+                                        ))
+                                        .size(10.5)
+                                        .color(extra_color)
+                                        .strong(),
+                                    )
+                                    .wrap_mode(egui::TextWrapMode::Extend)
+                                    .selectable(false),
+                                );
+                            }
+                        }
                     } else {
                         for (idx, dev) in visible_devices.iter().enumerate() {
                             if idx > 0 {
@@ -325,8 +527,9 @@ impl DockOverlay {
                                     );
                                 }
 
-                                // Percentage text (hidden in compact mode)
-                                let show_pct = config.show_percentage_text;
+                                // Percentage text (hidden in compact mode or when space-constrained)
+                                let show_pct = config.show_percentage_text
+                                    && compact_level == PillCompactLevel::Full;
                                 if show_pct {
                                     ui.add_space(3.0);
                                     let text_color = if is_light {
@@ -869,5 +1072,83 @@ mod tests {
 
         assert!(open_settings, "Clicking secondary dock must open settings");
         assert!(!dock.is_dragging(), "Secondary dock must never be in dragging state");
+    }
+
+    #[test]
+    fn test_required_width_for_max_compacts_progressively_without_clipping() {
+        let mut cfg = AppConfig {
+            language: Language::Spanish,
+            show_percentage_text: true,
+            ..AppConfig::default()
+        };
+
+        // Empty state: full width vs constrained width -> 36px icon-only pill
+        let (empty_full, lvl_full) = DockOverlay::required_width_for_max(&[], &cfg, None);
+        assert_eq!(lvl_full, PillCompactLevel::Full);
+        assert!(empty_full > 150.0);
+
+        let (empty_compact, lvl_compact) =
+            DockOverlay::required_width_for_max(&[], &cfg, Some(110.0));
+        assert_eq!(lvl_compact, PillCompactLevel::CompactSummary);
+        assert_eq!(empty_compact, 36.0);
+
+        // Two devices: first drops percentage text, then switches to compact summary
+        let devs = vec![sample_dev(85, false), sample_dev(20, true)];
+        let (two_full, lvl_two_full) = DockOverlay::required_width_for_max(&devs, &cfg, None);
+        assert_eq!(lvl_two_full, PillCompactLevel::Full);
+
+        let (two_no_pct, lvl_no_pct) =
+            DockOverlay::required_width_for_max(&devs, &cfg, Some(two_full - 10.0));
+        assert_eq!(lvl_no_pct, PillCompactLevel::HidePercentages);
+        assert!(two_no_pct <= two_full - 10.0);
+
+        let (two_summary, lvl_summary) =
+            DockOverlay::required_width_for_max(&devs, &cfg, Some(84.0));
+        assert_eq!(lvl_summary, PillCompactLevel::CompactSummary);
+        assert_eq!(two_summary, 80.0);
+
+        let (two_icon_only, lvl_icon) =
+            DockOverlay::required_width_for_max(&devs, &cfg, Some(45.0));
+        assert_eq!(lvl_icon, PillCompactLevel::CompactSummary);
+        assert_eq!(two_icon_only, 36.0);
+
+        // Render compact empty and compact multi-device pills to verify zero panics
+        let ctx = egui::Context::default();
+        let mut dock = DockOverlay::new();
+        let mut open_settings = false;
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(36.0, 32.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                dock.render_secondary_with_max_width(
+                    ctx,
+                    &mut cfg,
+                    &[],
+                    0,
+                    Some(100.0),
+                    &mut open_settings,
+                    || {},
+                );
+            },
+        );
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(80.0, 32.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                dock.render_secondary_with_max_width(
+                    ctx,
+                    &mut cfg,
+                    &devs,
+                    0,
+                    Some(84.0),
+                    &mut open_settings,
+                    || {},
+                );
+            },
+        );
     }
 }

@@ -590,8 +590,13 @@ impl eframe::App for BatteryDockApp {
             }
         }
 
-        // 4. Resize viewport if device list, charging state, or percentage text toggle changed pill width
-        let required_w = DockOverlay::required_width(&self.devices, &self.config);
+        // 4. Resize viewport if device list, charging state, or available taskbar space changed pill width
+        let primary_tb = TaskbarGeometry::detect();
+        let primary_max_w = primary_tb
+            .as_ref()
+            .and_then(|tb| tb.available_logical_width(self.config.position_mode, tb.dpi_scale));
+        let (required_w, _) =
+            DockOverlay::required_width_for_max(&self.devices, &self.config, primary_max_w);
         if (required_w - self.last_dock_width).abs() > 0.5 {
             self.last_dock_width = required_w;
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::new(
@@ -622,11 +627,12 @@ impl eframe::App for BatteryDockApp {
 
         // 5. Render main dock overlay
         let engine_ref = self.engine.clone();
-        self.dock.render(
+        self.dock.render_with_max_width(
             ctx,
             &mut self.config,
             &self.devices,
             self.our_hwnd,
+            primary_max_w,
             &mut self.open_settings,
             move || engine_ref.trigger_refresh(),
         );
@@ -640,29 +646,27 @@ impl eframe::App for BatteryDockApp {
                 let win_title = format!("BatteryDock-Secondary-{}", mon_id);
 
                 let scale = mon.geometry.dpi_scale.max(0.75);
-                let phys_w = (required_w * scale).round() as i32;
+                let sec_mode = if self.config.position_mode == DockPositionMode::TaskbarLeft {
+                    DockPositionMode::TaskbarLeft
+                } else {
+                    DockPositionMode::TaskbarLeftOfTray
+                };
+                let sec_max_w = mon.geometry.available_logical_width(sec_mode, scale);
+                let (sec_logical_w, _) =
+                    DockOverlay::required_width_for_max(&self.devices, &self.config, sec_max_w);
+
+                let phys_w = (sec_logical_w * scale).round() as i32;
                 let tb = &mon.geometry.taskbar_rect;
                 let tb_h = (tb.bottom - tb.top) as f32;
                 let phys_h = ((32.0 * scale).round() as i32).min((tb_h - 4.0).max(16.0) as i32);
-                let center_y = tb.top as f32 + (tb_h - phys_h as f32) / 2.0;
 
-                let target_x = if let Some(tray) = &mon.geometry.tray_rect {
-                    if tray.right > tray.left
-                        && tray.left > tb.left + (60.0 * scale) as i32
-                        && tray.left < tb.right
-                    {
-                        (tray.left as f32 - phys_w as f32 - (12.0 * scale))
-                            .max(tb.left as f32 + (8.0 * scale))
-                    } else {
-                        (tb.right as f32 - (155.0 * scale) - phys_w as f32)
-                            .max(tb.left as f32 + (8.0 * scale))
-                    }
-                } else if self.config.position_mode == DockPositionMode::TaskbarLeft {
-                    tb.left as f32 + (65.0 * scale)
-                } else {
-                    (tb.right as f32 - (155.0 * scale) - phys_w as f32)
-                        .max(tb.left as f32 + (8.0 * scale))
-                };
+                let (target_x, center_y) = mon.geometry.calculate_dock_position_scaled(
+                    sec_mode,
+                    (sec_logical_w, 32.0),
+                    (0.0, 0.0),
+                    scale,
+                    TaskbarGeometry::is_custom_rect_on_any_monitor,
+                );
 
                 let target_rect = RECT {
                     left: target_x.round() as i32,
@@ -686,7 +690,7 @@ impl eframe::App for BatteryDockApp {
                     .with_transparent(true)
                     .with_always_on_top()
                     .with_resizable(false)
-                    .with_inner_size([required_w, 32.0])
+                    .with_inner_size([sec_logical_w, 32.0])
                     .with_position([start_x_logical, start_y_logical])
                     .with_taskbar(false)
                     .with_active(false)
@@ -725,11 +729,12 @@ impl eframe::App for BatteryDockApp {
                     }
 
                     let engine_cb = engine_ref.clone();
-                    secondary_dock_ref.render_secondary(
+                    secondary_dock_ref.render_secondary_with_max_width(
                         ctx,
                         config_ref,
                         devices_ref,
                         our_hwnd,
+                        sec_max_w,
                         open_settings_ref,
                         move || engine_cb.trigger_refresh(),
                     );
