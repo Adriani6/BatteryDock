@@ -1127,8 +1127,12 @@ impl SettingsWindow {
                     ui.add_space(6.0);
 
                     let mut start_win = config.start_with_windows;
+                    #[cfg(target_os = "macos")]
+                    let autostart_label = lang.start_with_macos_checkbox();
+                    #[cfg(not(target_os = "macos"))]
+                    let autostart_label = lang.start_with_windows_checkbox();
                     if ui
-                        .checkbox(&mut start_win, lang.start_with_windows_checkbox())
+                        .checkbox(&mut start_win, autostart_label)
                         .changed()
                     {
                         config.start_with_windows = start_win;

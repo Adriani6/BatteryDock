@@ -65,6 +65,7 @@ pub(crate) struct Strings {
     pub charging_suffix: &'static str,
     pub show_percentage_checkbox: &'static str,
     pub start_with_windows_checkbox: &'static str,
+    pub start_with_macos_checkbox: &'static str,
     pub heading_updates: &'static str,
     pub auto_update_checkbox: &'static str,
     pub check_updates_now_button: &'static str,
@@ -435,8 +436,14 @@ impl Language {
         self.strings().show_percentage_checkbox
     }
 
+    #[allow(dead_code)]
     pub fn start_with_windows_checkbox(&self) -> &'static str {
         self.strings().start_with_windows_checkbox
+    }
+
+    #[allow(dead_code)]
+    pub fn start_with_macos_checkbox(&self) -> &'static str {
+        self.strings().start_with_macos_checkbox
     }
 
     pub fn heading_updates(&self) -> &'static str {
