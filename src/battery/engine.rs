@@ -157,11 +157,27 @@ impl BatteryEngine {
 
     /// Keeps a recently-seen device visible for up to 3 consecutive missed polls
     /// so transient HID++/Bluetooth read timeouts do not cause UI flickering.
+    /// Logitech wireless devices that stop answering (asleep) stay visible longer,
+    /// with their last reading marked stale (`is_asleep`), until they answer again.
+    /// A device reported with `is_connected == false` (switched off) is removed at once.
     fn apply_disconnect_debounce(
         devices: &mut Vec<DeviceBattery>,
         cache: &mut std::collections::HashMap<String, (DeviceBattery, u8)>,
     ) {
         const MAX_CONSECUTIVE_MISSES: u8 = 3;
+        // ~30 minutes at the default 4 s poll interval
+        const MAX_STALE_MISSES: u8 = 250;
+
+        let switched_off: Vec<String> = devices
+            .iter()
+            .filter(|d| !d.is_connected)
+            .map(|d| d.id.clone())
+            .collect();
+        devices.retain(|d| d.is_connected);
+        for id in &switched_off {
+            cache.remove(id);
+        }
+
         let present_ids: std::collections::HashSet<String> =
             devices.iter().map(|d| d.id.clone()).collect();
 
@@ -173,8 +189,13 @@ impl BatteryEngine {
         for (id, (cached_dev, misses)) in cache.iter_mut() {
             if !present_ids.contains(id) {
                 *misses = misses.saturating_add(1);
+                let keeps_stale = cached_dev.source == super::BatterySource::LogitechHidpp;
                 if *misses <= MAX_CONSECUTIVE_MISSES {
                     devices.push(cached_dev.clone());
+                } else if keeps_stale && *misses <= MAX_STALE_MISSES {
+                    let mut stale = cached_dev.clone();
+                    stale.is_asleep = true;
+                    devices.push(stale);
                 } else {
                     expired.push(id.clone());
                 }
@@ -271,13 +292,13 @@ mod tests {
 
         let mut cache = std::collections::HashMap::new();
         let dev = DeviceBattery::new(
-            "logi_g733",
-            "Logitech G733",
+            "bt_headset",
+            "Sony WH-1000XM5",
             DeviceType::Headset,
             80,
             false,
             true,
-            BatterySource::LogitechHidpp,
+            BatterySource::BluetoothGatt,
         );
 
         let mut poll1 = vec![dev.clone()];
@@ -295,5 +316,47 @@ mod tests {
         let mut expired = Vec::new();
         BatteryEngine::apply_disconnect_debounce(&mut expired, &mut cache);
         assert!(expired.is_empty());
+    }
+
+    #[test]
+    fn test_sleeping_logitech_device_stays_as_stale_and_switched_off_is_removed() {
+        use crate::battery::{BatterySource, DeviceType};
+
+        let mut cache = std::collections::HashMap::new();
+        let mouse = DeviceBattery::new(
+            "logi_hid_c54d_1",
+            "Logitech PRO X SUPERLIGHT 2",
+            DeviceType::Mouse,
+            64,
+            false,
+            true,
+            BatterySource::LogitechHidpp,
+        );
+        let mut poll = vec![mouse.clone()];
+        BatteryEngine::apply_disconnect_debounce(&mut poll, &mut cache);
+
+        for i in 0..10 {
+            let mut missed = Vec::new();
+            BatteryEngine::apply_disconnect_debounce(&mut missed, &mut cache);
+            assert_eq!(missed.len(), 1, "sleeping mouse must stay visible");
+            assert_eq!(missed[0].percentage, 64);
+            assert_eq!(missed[0].is_asleep, i >= 3, "stale after the short debounce");
+        }
+
+        // Answers again: fresh reading, not stale
+        let mut back = vec![mouse.clone()];
+        BatteryEngine::apply_disconnect_debounce(&mut back, &mut cache);
+        assert_eq!(back.len(), 1);
+        assert!(!back[0].is_asleep);
+
+        // Switched off: removed at once, and not resurrected from the cache
+        let mut off_dev = mouse.clone();
+        off_dev.is_connected = false;
+        let mut off = vec![off_dev];
+        BatteryEngine::apply_disconnect_debounce(&mut off, &mut cache);
+        assert!(off.is_empty());
+        let mut after = Vec::new();
+        BatteryEngine::apply_disconnect_debounce(&mut after, &mut cache);
+        assert!(after.is_empty());
     }
 }

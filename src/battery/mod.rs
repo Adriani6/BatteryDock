@@ -234,6 +234,7 @@ pub mod generic_hid;
 pub mod history;
 pub mod intelligence;
 pub mod logitech_hidpp;
+pub mod logitech_prox2;
 pub mod macos_iokit;
 pub mod nintendo;
 pub mod razer;

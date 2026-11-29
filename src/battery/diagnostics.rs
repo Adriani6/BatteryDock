@@ -98,6 +98,100 @@ pub fn build_hardware_diagnostics_report(detected_devices: &[DeviceBattery]) -> 
     out
 }
 
+/// `--diagnose` startup probe: writes the hardware report, every Logitech HID interface
+/// (product ID, usage page, usage) and the raw replies of the PRO X 2 headset receiver.
+pub fn log_startup_probe() {
+    if !crate::diag::enabled() {
+        return;
+    }
+    crate::diag::log_block("Hardware report", &build_hardware_diagnostics_report(&[]));
+
+    let lines = super::with_hid_api(|api| {
+        let mut lines = Vec::new();
+        for info in api.device_list() {
+            if info.vendor_id() != 0x046D {
+                continue;
+            }
+            lines.push(format!(
+                "logitech hid: pid={:04x} usage_page={:04x} usage={:04x} interface={} product={:?}",
+                info.product_id(),
+                info.usage_page(),
+                info.usage(),
+                info.interface_number(),
+                info.product_string().unwrap_or("")
+            ));
+            if info.product_id() == super::logitech_prox2::PROX2_PID
+                && info.usage_page() == super::logitech_prox2::PROX2_USAGE_PAGE
+            {
+                match api.open_path(info.path()) {
+                    Ok(dev) => {
+                        let mut trace = Vec::new();
+                        let reading = super::logitech_prox2::query_prox2_battery(&dev, |label, bytes| {
+                            trace.push(format!("    pro x 2 {label}: {}", crate::diag::hex(bytes)));
+                        });
+                        lines.extend(trace);
+                        lines.push(format!("    pro x 2 result: {reading:?}"));
+                    }
+                    Err(e) => lines.push(format!("    pro x 2 open failed: {e}")),
+                }
+            }
+        }
+        // HID++ receivers: Windows splits short (0x10) and long (0x11) reports into separate
+        // interfaces, and "device asleep/unreachable" errors arrive on the short one. Ping each
+        // slot and listen on both, so the log shows which slots hold an answering device.
+        let receivers: std::collections::BTreeSet<u16> = api
+            .device_list()
+            .filter(|i| i.vendor_id() == 0x046D && i.usage_page() == 0xFF00)
+            .map(|i| i.product_id())
+            .collect();
+        for pid in receivers {
+            let open = |usage: u16| {
+                api.device_list()
+                    .find(|i| {
+                        i.vendor_id() == 0x046D
+                            && i.product_id() == pid
+                            && i.usage_page() == 0xFF00
+                            && i.usage() == usage
+                    })
+                    .and_then(|i| api.open_path(i.path()).ok())
+            };
+            let (Some(short), Some(long)) = (open(0x0001), open(0x0002)) else {
+                lines.push(format!("hid++ receiver {pid:04x}: short/long interfaces not both found"));
+                continue;
+            };
+            for slot in [0x01u8, 0x02, 0x03, 0x04, 0x05, 0x06, 0xFF] {
+                // HID++ 2.0 root ping (function 1), software id 0xA, ping byte 0x5A
+                let mut req = [0u8; 20];
+                req[..7].copy_from_slice(&[0x11, slot, 0x00, 0x1A, 0x00, 0x00, 0x5A]);
+                let wrote = long.write(&req).is_ok();
+                let mut got = Vec::new();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+                let mut buf = [0u8; 20];
+                while std::time::Instant::now() < deadline {
+                    for (name, dev) in [("short", &short), ("long", &long)] {
+                        if let Ok(n) = dev.read_timeout(&mut buf, 20) {
+                            if n > 0 && buf[1] == slot {
+                                got.push(format!("{name}: {}", crate::diag::hex(&buf[..n])));
+                            }
+                        }
+                    }
+                }
+                lines.push(format!(
+                    "hid++ receiver {pid:04x} slot {slot:#04x} ping (write ok={wrote}): {}",
+                    if got.is_empty() { "no reply".to_string() } else { got.join(" | ") }
+                ));
+            }
+        }
+
+        if lines.is_empty() {
+            lines.push("no Logitech HID interfaces found".to_string());
+        }
+        lines
+    })
+    .unwrap_or_else(|| vec!["HID enumeration unavailable".to_string()]);
+    crate::diag::log_block("Logitech HID interfaces", &lines.join("\n"));
+}
+
 #[cfg(windows)]
 fn collect_bluetooth_diagnostic_lines() -> Vec<String> {
     use crate::battery::bluetooth::{make_hstring_iterable, DEVPKEY_BLUETOOTH_BATTERY};

@@ -196,7 +196,8 @@ impl BatteryIntelligence {
 
             tracker.update(dev.percentage, dev.is_charging, dev.device_type, dev.source);
 
-            dev.is_asleep = tracker.is_asleep;
+            // Keep the stale flag set by the engine for devices that stopped answering
+            dev.is_asleep = tracker.is_asleep || dev.is_asleep;
             dev.estimated_minutes_left = tracker.estimate_minutes(dev.percentage, dev.is_charging, dev.device_type);
 
             // Apply custom nickname if configured

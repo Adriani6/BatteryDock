@@ -359,38 +359,154 @@ pub fn parse_hidpp_battery_response(
     )
 }
 
+/// How long to wait for the first reply from a device slot. A wireless mouse waking
+/// from sleep can take well over 100 ms to answer through its receiver.
+const SLOT_WAKE_TIMEOUT_MS: u64 = 400;
+/// Wait for follow-up replies once the slot has answered.
+const REPLY_TIMEOUT_MS: u64 = 250;
+
+fn trace_hidpp(label: &str, pid: u16, bytes: &[u8]) {
+    if crate::diag::hid_trace_enabled() {
+        crate::diag::log(&format!(
+            "  hid++ pid={pid:04x} {label}: {}",
+            crate::diag::hex(bytes)
+        ));
+    }
+}
+
+/// Writes `req`, then reads until a reply for `dev_idx` passes `accept` or the deadline passes.
+/// HID++ error replies (feature byte 0xFF) end the wait early.
+fn hidpp_transact(
+    device: &HidDevice,
+    pid: u16,
+    req: &[u8; 20],
+    timeout_ms: u64,
+    mut accept: impl FnMut(&[u8]) -> bool,
+) -> HidppReply {
+    if device.write(req).is_err() {
+        return HidppReply::NoAnswer;
+    }
+    trace_hidpp("sent", pid, req);
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    let mut resp = [0u8; 20];
+    while Instant::now() < deadline {
+        let left = deadline.saturating_duration_since(Instant::now()).as_millis() as i32;
+        let Ok(n) = device.read_timeout(&mut resp, left.max(1)) else {
+            break;
+        };
+        if n == 0 {
+            continue;
+        }
+        trace_hidpp("recv", pid, &resp[..n]);
+        if n < 7 || resp[0] != 0x11 || resp[1] != req[1] {
+            continue;
+        }
+        if resp[2] == 0xFF {
+            return HidppReply::Error(resp[5]);
+        }
+        if accept(&resp[..n]) {
+            return HidppReply::Ok(resp);
+        }
+    }
+    HidppReply::NoAnswer
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HidppReply {
+    Ok([u8; 20]),
+    Error(u8),
+    NoAnswer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FeatureLookup {
+    Index(u8),
+    NotSupported,
+    /// Nothing answered: no device paired in this slot, or it is asleep.
+    NoAnswer,
+}
+
 fn query_hidpp_feature_index(
     device: &HidDevice,
+    pid: u16,
     dev_idx: u8,
-    feature_hi: u8,
-    feature_lo: u8,
+    feature: u16,
     sw_id: u8,
-) -> Option<u8> {
+    timeout_ms: u64,
+) -> FeatureLookup {
     let mut req = [0u8; 20];
     req[0] = 0x11;
     req[1] = dev_idx;
     req[2] = 0x00; // Root feature 0x0000
     req[3] = sw_id & 0x0F; // Function 0: getFeature(featureID)
-    req[4] = feature_hi;
-    req[5] = feature_lo;
+    req[4] = (feature >> 8) as u8;
+    req[5] = (feature & 0xFF) as u8;
 
-    device.write(&req).ok()?;
-    let mut resp = [0u8; 20];
-    for _ in 0..5 {
-        let Ok(n) = device.read_timeout(&mut resp, 80) else {
-            break;
-        };
-        if n < 7 || resp[0] != 0x11 || resp[1] != dev_idx {
-            continue;
-        }
-        if resp[2] == 0xFF {
-            return None; // HID++ error response
-        }
-        if resp[2] == 0x00 && (resp[3] & 0x0F) == (sw_id & 0x0F) {
-            return if resp[4] != 0 { Some(resp[4]) } else { None };
-        }
+    match hidpp_transact(device, pid, &req, timeout_ms, |r| {
+        r[2] == 0x00 && (r[3] & 0x0F) == (sw_id & 0x0F)
+    }) {
+        HidppReply::Ok(r) if r[4] != 0 => FeatureLookup::Index(r[4]),
+        HidppReply::Ok(_) | HidppReply::Error(_) => FeatureLookup::NotSupported,
+        HidppReply::NoAnswer => FeatureLookup::NoAnswer,
     }
-    None
+}
+
+/// Reads the device's own name via HID++ feature `0x0005` (DeviceNameType), e.g.
+/// "PRO X SUPERLIGHT 2", instead of the receiver's product string ("USB Receiver").
+fn query_hidpp_device_name(device: &HidDevice, pid: u16, dev_idx: u8, sw_id: u8) -> Option<(String, Option<u8>)> {
+    let FeatureLookup::Index(feat) =
+        query_hidpp_feature_index(device, pid, dev_idx, 0x0005, sw_id, REPLY_TIMEOUT_MS)
+    else {
+        return None;
+    };
+    let call = |function: u8, param: u8| -> Option<[u8; 20]> {
+        let mut req = [0u8; 20];
+        req[0] = 0x11;
+        req[1] = dev_idx;
+        req[2] = feat;
+        req[3] = ((function & 0x0F) << 4) | (sw_id & 0x0F);
+        req[4] = param;
+        match hidpp_transact(device, pid, &req, REPLY_TIMEOUT_MS, |r| {
+            r[2] == feat && (r[3] >> 4) == function
+        }) {
+            HidppReply::Ok(r) => Some(r),
+            _ => None,
+        }
+    };
+
+    let len = call(0, 0)?[4] as usize;
+    if len == 0 || len > 64 {
+        return None;
+    }
+    let mut name = Vec::with_capacity(len);
+    while name.len() < len {
+        let chunk = call(1, name.len() as u8)?;
+        let take = (len - name.len()).min(16);
+        name.extend_from_slice(&chunk[4..4 + take]);
+    }
+    let name = String::from_utf8_lossy(&name)
+        .trim_matches(char::from(0))
+        .trim()
+        .to_string();
+    let dev_type = call(2, 0).map(|r| r[4]);
+    if name.is_empty() {
+        None
+    } else {
+        Some((name, dev_type))
+    }
+}
+
+/// Maps the HID++ 0x0005 device type code to our device type.
+pub fn device_type_from_hidpp_code(code: u8) -> DeviceType {
+    match code {
+        0 | 2 => DeviceType::Keyboard,
+        3..=5 => DeviceType::Mouse,
+        8 => DeviceType::Headset,
+        9 => DeviceType::Camera,
+        10 => DeviceType::Wheel,
+        11 | 12 => DeviceType::Gamepad,
+        _ => DeviceType::Unknown,
+    }
 }
 
 fn query_hidpp_battery_feature(
@@ -410,7 +526,7 @@ fn query_hidpp_battery_feature(
     device.write(&req).ok()?;
     let mut resp = [0u8; 20];
     for _ in 0..5 {
-        let Ok(n) = device.read_timeout(&mut resp, 80) else {
+        let Ok(n) = device.read_timeout(&mut resp, REPLY_TIMEOUT_MS as i32) else {
             break;
         };
         if n < 7 || resp[0] != 0x11 || resp[1] != dev_idx {
@@ -625,91 +741,193 @@ Origin: file://\r\n\r\n";
         }
     }
 
-    /// Fallback query directly via Logitech HID++ 2.0 (when G HUB is closed or not installed).
+    /// Queries Logitech devices directly via HID++ 2.0. Runs alongside G HUB, because G HUB
+    /// often reports only some devices (e.g. a headset but not a PRO X SUPERLIGHT 2).
     fn query_direct_hidpp() -> Vec<DeviceBattery> {
         with_hid_api(move |api| {
             let mut devices = Vec::new();
             let mut seen_keys = std::collections::HashSet::new();
+            let now = Instant::now();
 
             for dev_info in api.device_list() {
-            if dev_info.vendor_id() != 0x046D {
-                continue;
-            }
-            let usage_page = dev_info.usage_page();
-            if usage_page != 0xFF00 && usage_page != 0xFF43 {
-                continue;
-            }
-
-            let Ok(device) = api.open_path(dev_info.path()) else {
-                continue;
-            };
-
-            let sw_id = 0x01;
-            let base_name = dev_info
-                .product_string()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "Logitech Wireless Device".to_string());
-
-            for dev_idx in [0xFFu8, 0x01, 0x02, 0x03, 0x04] {
-                let dedup_key = (dev_info.product_id(), dev_idx);
-                if seen_keys.contains(&dedup_key) {
+                if dev_info.vendor_id() != 0x046D {
+                    continue;
+                }
+                let usage_page = dev_info.usage_page();
+                if usage_page != 0xFF00 && usage_page != 0xFF43 {
                     continue;
                 }
 
-                // Prefer Unified Battery 0x1004 (function 1 = get_status),
-                // fallback 0x1000 (function 0), then 0x1001 (BatteryVoltage, used by G733/G935/G533)
-                let battery_opt = if let Some(feat_1004) =
-                    query_hidpp_feature_index(&device, dev_idx, 0x10, 0x04, sw_id)
-                {
-                    query_hidpp_battery_feature(&device, dev_idx, feat_1004, 1, sw_id, true)
-                } else if let Some(feat_1000) =
-                    query_hidpp_feature_index(&device, dev_idx, 0x10, 0x00, sw_id)
-                {
-                    query_hidpp_battery_feature(&device, dev_idx, feat_1000, 0, sw_id, false)
-                } else if let Some(feat_1001) =
-                    query_hidpp_feature_index(&device, dev_idx, 0x10, 0x01, sw_id)
-                {
-                    query_hidpp_voltage_feature(&device, dev_idx, feat_1001, sw_id)
-                } else if let Some(feat_1f20) =
-                    query_hidpp_feature_index(&device, dev_idx, 0x1F, 0x20, sw_id)
-                {
-                    query_hidpp_adc_1f20_feature(&device, dev_idx, feat_1f20, sw_id)
-                } else {
-                    None
+                let Ok(device) = api.open_path(dev_info.path()) else {
+                    continue;
                 };
 
-                if let Some((pct, charging)) = battery_opt {
-                    seen_keys.insert(dedup_key);
-                    devices.push(DeviceBattery::new(
-                        format!("logi_hid_{:04x}_{}", dev_info.product_id(), dev_idx),
-                        base_name.clone(),
-                        DeviceType::guess_from_name(&base_name),
-                        pct,
-                        charging,
-                        true,
-                        BatterySource::LogitechHidpp,
+                let pid = dev_info.product_id();
+                let sw_id = 0x01;
+                let base_name = dev_info
+                    .product_string()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "Logitech Wireless Device".to_string());
+                let path_key = super::logitech_prox2::stable_hash(dev_info.path().to_bytes());
+                if crate::diag::hid_trace_enabled() {
+                    crate::diag::log(&format!(
+                        "hid++ probing pid={pid:04x} usage_page={usage_page:04x} usage={:04x} product={base_name:?}",
+                        dev_info.usage()
                     ));
-                    if dev_idx == 0xFF {
-                        break; // Direct dongle device responded on 0xFF
+                }
+
+                // Paired device slots first (mouse behind a receiver), then the device itself (0xFF)
+                let mut slot_answered = false;
+                for dev_idx in [0x01u8, 0x02, 0x03, 0x04, 0xFF] {
+                    let dedup_key = (pid, dev_idx);
+                    if seen_keys.contains(&dedup_key) || (dev_idx == 0xFF && slot_answered) {
+                        continue;
+                    }
+                    if slot_recently_silent(path_key, dev_idx, now) {
+                        continue;
+                    }
+
+                    // Prefer Unified Battery 0x1004 (function 1 = get_status),
+                    // fallback 0x1000 (function 0), then 0x1001 (BatteryVoltage, used by G733/G935/G533)
+                    // and 0x1F20 (ADC). The first lookup waits long enough for a sleeping device to wake.
+                    let mut battery_opt = None;
+                    let mut timeout = SLOT_WAKE_TIMEOUT_MS;
+                    let mut silent = false;
+                    for feature in [0x1004u16, 0x1000, 0x1001, 0x1F20] {
+                        match query_hidpp_feature_index(&device, pid, dev_idx, feature, sw_id, timeout) {
+                            FeatureLookup::Index(feat) => {
+                                battery_opt = match feature {
+                                    0x1004 => query_hidpp_battery_feature(&device, dev_idx, feat, 1, sw_id, true),
+                                    0x1000 => query_hidpp_battery_feature(&device, dev_idx, feat, 0, sw_id, false),
+                                    0x1001 => query_hidpp_voltage_feature(&device, dev_idx, feat, sw_id),
+                                    _ => query_hidpp_adc_1f20_feature(&device, dev_idx, feat, sw_id),
+                                };
+                                break;
+                            }
+                            FeatureLookup::NotSupported => timeout = REPLY_TIMEOUT_MS,
+                            FeatureLookup::NoAnswer => {
+                                silent = true;
+                                break;
+                            }
+                        }
+                    }
+                    mark_slot(path_key, dev_idx, silent, now);
+
+                    if let Some((pct, charging)) = battery_opt {
+                        seen_keys.insert(dedup_key);
+                        slot_answered = true;
+                        let (name, dev_type) = match query_hidpp_device_name(&device, pid, dev_idx, sw_id) {
+                            Some((n, code)) => {
+                                let full = if n.to_ascii_lowercase().contains("logitech") {
+                                    n
+                                } else {
+                                    format!("Logitech {n}")
+                                };
+                                let guessed = DeviceType::guess_from_name(&full);
+                                let t = if guessed == DeviceType::Unknown {
+                                    code.map(device_type_from_hidpp_code).unwrap_or(DeviceType::Unknown)
+                                } else {
+                                    guessed
+                                };
+                                (full, t)
+                            }
+                            None => (base_name.clone(), DeviceType::guess_from_name(&base_name)),
+                        };
+                        if crate::diag::hid_trace_enabled() {
+                            crate::diag::log(&format!(
+                                "hid++ pid={pid:04x} slot={dev_idx:#04x} -> {name} ({dev_type:?}) {pct}% charging={charging}"
+                            ));
+                        }
+                        devices.push(DeviceBattery::new(
+                            format!("logi_hid_{:04x}_{}", pid, dev_idx),
+                            name,
+                            dev_type,
+                            pct,
+                            charging,
+                            true,
+                            BatterySource::LogitechHidpp,
+                        ));
+                        if dev_idx == 0xFF {
+                            break; // Direct dongle device responded on 0xFF
+                        }
                     }
                 }
             }
-        }
             devices
         })
         .unwrap_or_default()
     }
 }
 
+/// Slots that gave no answer are skipped for a while, so empty receiver slots
+/// don't add their wake-up timeout to every poll.
+static SILENT_SLOTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<(u64, u8), Instant>>,
+> = std::sync::OnceLock::new();
+const SILENT_SLOT_RETRY: Duration = Duration::from_secs(30);
+
+fn slot_recently_silent(path_key: u64, dev_idx: u8, now: Instant) -> bool {
+    let map = SILENT_SLOTS.get_or_init(Default::default);
+    let guard = map.lock().unwrap();
+    guard
+        .get(&(path_key, dev_idx))
+        .is_some_and(|t| now.duration_since(*t) < SILENT_SLOT_RETRY)
+}
+
+fn mark_slot(path_key: u64, dev_idx: u8, silent: bool, now: Instant) {
+    let map = SILENT_SLOTS.get_or_init(Default::default);
+    let mut guard = map.lock().unwrap();
+    if silent {
+        guard.insert((path_key, dev_idx), now);
+    } else {
+        guard.remove(&(path_key, dev_idx));
+    }
+}
+
+/// Lower-cased name with "logitech" and punctuation removed, for matching the same device
+/// reported by G HUB and by direct HID.
+pub fn normalize_device_name(name: &str) -> String {
+    name.to_ascii_lowercase()
+        .replace("logitech", "")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
+}
+
+pub fn same_device_name(a: &str, b: &str) -> bool {
+    let (a, b) = (normalize_device_name(a), normalize_device_name(b));
+    if a.len() < 4 || b.len() < 4 {
+        return a == b;
+    }
+    a.contains(&b) || b.contains(&a)
+}
+
+/// Combines G HUB results with direct HID results. G HUB wins for devices it reports;
+/// devices only seen directly are added.
+pub fn merge_logitech_results(
+    ghub: Vec<DeviceBattery>,
+    direct: Vec<DeviceBattery>,
+) -> Vec<DeviceBattery> {
+    let mut out = ghub;
+    let ghub_count = out.len();
+    for dev in direct {
+        let dup = out[..ghub_count]
+            .iter()
+            .any(|g| same_device_name(&g.name, &dev.name));
+        if !dup {
+            out.push(dev);
+        }
+    }
+    out
+}
+
 impl BatteryCollector for LogitechHidppCollector {
     fn poll_devices(&self) -> Vec<DeviceBattery> {
-        if let Some(ghub_devs) = Self::poll_ghub_ws() {
-            if !ghub_devs.is_empty() {
-                return ghub_devs;
-            }
-        }
-        Self::query_direct_hidpp()
+        let ghub = Self::poll_ghub_ws().unwrap_or_default();
+        let mut direct = super::logitech_prox2::poll_prox2_devices();
+        direct.extend(Self::query_direct_hidpp());
+        merge_logitech_results(ghub, direct)
     }
 }
 
@@ -855,6 +1073,42 @@ mod tests {
             parse_hidpp_battery_response_for_feature(&unified_err, 0xFF, 0x05, 1, false),
             Some((50, true))
         );
+    }
+
+    fn dev(id: &str, name: &str, pct: u8) -> DeviceBattery {
+        DeviceBattery::new(id, name, DeviceType::Mouse, pct, false, true, BatterySource::LogitechHidpp)
+    }
+
+    #[test]
+    fn test_merge_keeps_ghub_and_adds_direct_only_devices() {
+        let ghub = vec![dev("ghub_dev1", "Logitech PRO X 2 LIGHTSPEED", 70)];
+        let direct = vec![
+            dev("logi_prox2_0af7_1", "Logitech PRO X 2 LIGHTSPEED", 69),
+            dev("logi_hid_c54d_1", "Logitech PRO X SUPERLIGHT 2", 55),
+        ];
+        let merged = merge_logitech_results(ghub, direct);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].id, "ghub_dev1");
+        assert_eq!(merged[1].id, "logi_hid_c54d_1");
+    }
+
+    #[test]
+    fn test_same_device_name_matching() {
+        assert!(same_device_name("Logitech PRO X 2 LIGHTSPEED", "PRO X 2 LIGHTSPEED"));
+        assert!(same_device_name(
+            "Logitech PRO X SUPERLIGHT 2",
+            "Logitech PRO X SUPERLIGHT 2 Wireless Gaming Mouse"
+        ));
+        assert!(!same_device_name("Logitech PRO X 2 LIGHTSPEED", "Logitech PRO X SUPERLIGHT 2"));
+        assert!(!same_device_name("Logitech G", "Logitech G733"));
+    }
+
+    #[test]
+    fn test_device_type_from_hidpp_code() {
+        assert_eq!(device_type_from_hidpp_code(0), DeviceType::Keyboard);
+        assert_eq!(device_type_from_hidpp_code(3), DeviceType::Mouse);
+        assert_eq!(device_type_from_hidpp_code(8), DeviceType::Headset);
+        assert_eq!(device_type_from_hidpp_code(7), DeviceType::Unknown);
     }
 
     #[test]

@@ -161,24 +161,33 @@ fn rect_covers_monitor(win: RECT, monitor: RECT) -> bool {
 /// Pure, testable visibility evaluator:
 /// Returns `true` when BatteryDock should be VISIBLE (taskbar visible and unobstructed),
 /// and `false` when it should be HIDDEN (taskbar hidden/auto-hid/obscured or fullscreen app active).
+#[allow(dead_code)]
 pub fn evaluate_dock_should_be_visible(input: &MonitorVisibilityInput) -> bool {
+    evaluate_dock_visibility(input).is_ok()
+}
+
+/// Same as `evaluate_dock_should_be_visible`, but returns why the dock is hidden.
+pub fn evaluate_dock_visibility(input: &MonitorVisibilityInput) -> Result<(), String> {
     if input.quns_d3d_fullscreen {
-        return false;
+        return Err("fullscreen app active on this monitor".to_string());
     }
 
     if let Some(tb) = input.taskbar_rect {
         if !input.taskbar_visible || input.taskbar_cloaked {
-            return false;
+            return Err(format!(
+                "taskbar not visible (visible={}, cloaked={})",
+                input.taskbar_visible, input.taskbar_cloaked
+            ));
         }
 
         // Auto-hide taskbars stay "visible" in Win32 while sliding off-screen to a 1-2px edge sliver.
         let Some(tb_vis) = rect_intersection(tb, input.monitor_rect) else {
-            return false;
+            return Err("taskbar is off-screen".to_string());
         };
         let tb_vis_w = tb_vis.right - tb_vis.left;
         let tb_vis_h = tb_vis.bottom - tb_vis.top;
         if tb_vis_w < 16 || tb_vis_h < 16 {
-            return false;
+            return Err("taskbar auto-hidden".to_string());
         }
 
         let dock_w = (input.dock_rect.right - input.dock_rect.left).max(0);
@@ -190,14 +199,14 @@ pub fn evaluate_dock_should_be_visible(input: &MonitorVisibilityInput) -> bool {
                 continue;
             }
             if rect_covers_monitor(w.rect, input.monitor_rect) {
-                return false;
+                return Err(format!("window above taskbar covers the monitor {:?}", w.rect));
             }
             if let Some(occ) = rect_intersection(w.rect, tb_vis) {
                 let occ_w = occ.right - occ.left;
                 let occ_h = occ.bottom - occ.top;
                 // Covers >=50% of taskbar width and essentially full taskbar height
                 if occ_w * 2 >= tb_vis_w && occ_h >= (tb_vis_h - 4).max(12) {
-                    return false;
+                    return Err(format!("window covers most of the taskbar {:?}", w.rect));
                 }
                 // Covers >=75% of the dock pill while overlapping most of taskbar thickness
                 if dock_area > 0 {
@@ -205,17 +214,17 @@ pub fn evaluate_dock_should_be_visible(input: &MonitorVisibilityInput) -> bool {
                         let dock_occ_area = (dock_occ.right - dock_occ.left) as i64
                             * (dock_occ.bottom - dock_occ.top) as i64;
                         if dock_occ_area * 4 >= dock_area * 3 && occ_h * 2 >= tb_vis_h {
-                            return false;
+                            return Err(format!("window covers the dock {:?}", w.rect));
                         }
                     }
                 }
             }
         }
 
-        true
+        Ok(())
     } else {
         if input.require_taskbar_window {
-            return false;
+            return Err("no taskbar window on this monitor".to_string());
         }
 
         // Custom mode on a monitor where Windows secondary taskbar is disabled:
@@ -229,19 +238,19 @@ pub fn evaluate_dock_should_be_visible(input: &MonitorVisibilityInput) -> bool {
                 continue;
             }
             if rect_covers_monitor(w.rect, input.monitor_rect) {
-                return false;
+                return Err(format!("window covers the monitor {:?}", w.rect));
             }
             if dock_area > 0 {
                 if let Some(dock_occ) = rect_intersection(w.rect, input.dock_rect) {
                     let dock_occ_area = (dock_occ.right - dock_occ.left) as i64
                         * (dock_occ.bottom - dock_occ.top) as i64;
                     if dock_occ_area * 4 >= dock_area * 3 {
-                        return false;
+                        return Err(format!("window covers the dock {:?}", w.rect));
                     }
                 }
             }
         }
-        true
+        Ok(())
     }
 }
 
@@ -308,6 +317,82 @@ unsafe fn get_process_exe_lower(pid: u32) -> Option<String> {
     } else {
         None
     }
+}
+
+/// One-line description of a window for the `--diagnose` log: class, program, size.
+#[cfg(windows)]
+unsafe fn describe_window(hwnd: HWND) -> String {
+    if hwnd.0.is_null() {
+        return "(none)".to_string();
+    }
+    let class = get_window_class_lower(hwnd);
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    let exe = get_process_exe_lower(pid).unwrap_or_else(|| "?".to_string());
+    let size = get_effective_window_rect(hwnd)
+        .map(|r| format!("{}x{} at ({},{})", r.right - r.left, r.bottom - r.top, r.left, r.top))
+        .unwrap_or_else(|| "no rect".to_string());
+    format!("class={class} exe={exe} size={size}")
+}
+
+/// Windows' stable system name for a monitor (e.g. `\\.\DISPLAY2`), used to key per-monitor settings.
+#[cfg(windows)]
+unsafe fn monitor_device_name(hmon: HMONITOR) -> String {
+    use windows::Win32::Graphics::Gdi::MONITORINFOEXW;
+    let mut mi = MONITORINFOEXW::default();
+    mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    if GetMonitorInfoW(hmon, &mut mi as *mut MONITORINFOEXW as *mut MONITORINFO).as_bool() {
+        let len = mi.szDevice.iter().position(|&c| c == 0).unwrap_or(mi.szDevice.len());
+        String::from_utf16_lossy(&mi.szDevice[..len])
+    } else {
+        String::new()
+    }
+}
+
+/// System name of the monitor containing `rect`.
+#[cfg(windows)]
+pub fn monitor_name_for_rect(rect: RECT) -> String {
+    unsafe { monitor_device_name(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST)) }
+}
+
+#[cfg(not(windows))]
+pub fn monitor_name_for_rect(_rect: RECT) -> String {
+    String::new()
+}
+
+/// Lists every connected monitor as `(system name, is_primary, width x height)`.
+#[cfg(windows)]
+pub fn list_monitors() -> Vec<(String, bool, String)> {
+    let mut out = Vec::new();
+    unsafe {
+        let mut monitors: Vec<HMONITOR> = Vec::new();
+        let _ = EnumDisplayMonitors(
+            HDC(std::ptr::null_mut()),
+            None,
+            Some(monitor_enum_proc),
+            LPARAM(&mut monitors as *mut _ as isize),
+        );
+        for hmon in monitors {
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                let r = mi.rcMonitor;
+                out.push((
+                    monitor_device_name(hmon),
+                    (mi.dwFlags & MONITORINFOF_PRIMARY) != 0,
+                    format!("{}x{}", r.right - r.left, r.bottom - r.top),
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(not(windows))]
+pub fn list_monitors() -> Vec<(String, bool, String)> {
+    Vec::new()
 }
 
 #[cfg(windows)]
@@ -1230,6 +1315,7 @@ impl TaskbarGeometry {
                 true,
                 dock_phys_rect,
                 our_pid,
+                "primary",
             )
         }
     }
@@ -1242,6 +1328,7 @@ impl TaskbarGeometry {
         unsafe {
             let hmon = MonitorFromRect(&dock_phys_rect, MONITOR_DEFAULTTONEAREST);
             let tb = find_secondary_taskbar_for_monitor(hmon);
+            let target = format!("secondary {}", monitor_device_name(hmon));
             Self::should_dock_be_visible_for_target(
                 hmon,
                 tb,
@@ -1249,6 +1336,7 @@ impl TaskbarGeometry {
                 false,
                 dock_phys_rect,
                 our_pid,
+                &target,
             )
         }
     }
@@ -1261,7 +1349,12 @@ impl TaskbarGeometry {
         check_global_d3d_fullscreen: bool,
         dock_phys_rect: RECT,
         our_pid: u32,
+        diag_target: &str,
     ) -> bool {
+            let hide = |reason: String| -> bool {
+                crate::diag::log_decision(diag_target, &format!("HIDE: {reason}"));
+                false
+            };
 
             let (monitor_rect, _) = get_monitor_rect_and_scale(target_monitor);
 
@@ -1284,24 +1377,30 @@ impl TaskbarGeometry {
             // Quick bailout if taskbar itself is absent/hidden/auto-hid
             if require_taskbar_window {
                 let Some(tb_r) = taskbar_rect else {
-                    return false;
+                    return hide("taskbar window not found".to_string());
                 };
                 if !taskbar_visible || taskbar_cloaked {
-                    return false;
+                    return hide(format!(
+                        "taskbar not visible (visible={taskbar_visible}, cloaked={taskbar_cloaked})"
+                    ));
                 }
                 if let Some(vis) = rect_intersection(tb_r, monitor_rect) {
                     if (vis.right - vis.left) < 16 || (vis.bottom - vis.top) < 16 {
-                        return false;
+                        return hide("taskbar auto-hidden".to_string());
                     }
                 } else {
-                    return false;
+                    return hide("taskbar is off-screen".to_string());
                 }
             }
 
             // Check if an active fullscreen app (YouTube/video player, web browser, borderless game, or F11 window)
             // is active on target_monitor. Web browsers and video players do NOT trigger QUNS_RUNNING_D3D_FULL_SCREEN.
             let mut is_fullscreen_app_active = false;
+            let mut fullscreen_reason = String::new();
 
+            // A real (non-shell, non-desktop) app window in the foreground on target_monitor.
+            // The desktop (Progman/WorkerW), the taskbar and shell flyouts never count as a game.
+            let mut fg_is_app_on_target = false;
             let fg = GetForegroundWindow();
             if !fg.0.is_null()
                 && fg != GetDesktopWindow()
@@ -1315,20 +1414,43 @@ impl TaskbarGeometry {
                     if !is_shell_desktop_or_overlay_class(&fg_class)
                         && !is_shell_flyout_window(fg_pid, &fg_class)
                         && !is_window_cloaked(fg)
+                        && IsWindowVisible(fg).as_bool()
+                        && !IsIconic(fg).as_bool()
                     {
+                        fg_is_app_on_target = true;
                         if let Some(fg_rect) = get_effective_window_rect(fg) {
                             if rect_covers_monitor(fg_rect, monitor_rect) {
                                 is_fullscreen_app_active = true;
+                                fullscreen_reason = format!(
+                                    "foreground window fills the monitor: {}",
+                                    describe_window(fg)
+                                );
                             }
                         }
                     }
                 }
             }
 
+            // Windows reports QUNS_RUNNING_D3D_FULL_SCREEN for some animated wallpapers and overlays
+            // even while the desktop is focused, so only trust it when a real app is in front.
             if check_global_d3d_fullscreen && !is_fullscreen_app_active {
                 if let Ok(state) = SHQueryUserNotificationState() {
                     if state == QUNS_RUNNING_D3D_FULL_SCREEN {
-                        is_fullscreen_app_active = true;
+                        if fg_is_app_on_target {
+                            is_fullscreen_app_active = true;
+                            fullscreen_reason = format!(
+                                "Windows reports a D3D fullscreen app, foreground: {}",
+                                describe_window(fg)
+                            );
+                        } else {
+                            crate::diag::log_decision(
+                                &format!("{diag_target}/d3d"),
+                                &format!(
+                                    "ignored D3D fullscreen report, foreground is not an app: {}",
+                                    describe_window(fg)
+                                ),
+                            );
+                        }
                     }
                 }
             }
@@ -1358,6 +1480,10 @@ impl TaskbarGeometry {
                                     if let Some(rect) = get_effective_window_rect(cur) {
                                         if rect_covers_monitor(rect, monitor_rect) {
                                             is_fullscreen_app_active = true;
+                                            fullscreen_reason = format!(
+                                                "top-level window fills the monitor: {}",
+                                                describe_window(cur)
+                                            );
                                             break;
                                         }
                                     }
@@ -1370,7 +1496,7 @@ impl TaskbarGeometry {
             }
 
             if is_fullscreen_app_active {
-                return false;
+                return hide(fullscreen_reason);
             }
 
             // Collect windows above the taskbar in Z-order
@@ -1486,7 +1612,13 @@ impl TaskbarGeometry {
                 dock_rect: dock_phys_rect,
             };
 
-            evaluate_dock_should_be_visible(&input)
+            match evaluate_dock_visibility(&input) {
+                Ok(()) => {
+                    crate::diag::log_decision(diag_target, "SHOW");
+                    true
+                }
+                Err(reason) => hide(reason),
+            }
     }
 
     #[cfg(not(windows))]
