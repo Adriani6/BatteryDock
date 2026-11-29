@@ -54,6 +54,8 @@
 
 ## Скриншоты
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@
         <sub><b>Несколько устройств сразу</b>: Меняйте порядок, переименовывайте или скрывайте ненужные устройства.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

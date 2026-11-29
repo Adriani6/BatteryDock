@@ -54,6 +54,8 @@ Använder du trådlös mus från ett märke, headset från ett annat och dessuto
 
 ## Förhandsvisning
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Använder du trådlös mus från ett märke, headset från ett annat och dessuto
         <sub><b>Flera enheter</b>: Ändra ordning, döp om eller dölj enheter.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock i macOS menyrad" /><br /><br />
@@ -77,7 +86,9 @@ Använder du trådlös mus från ett märke, headset från ett annat och dessuto
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

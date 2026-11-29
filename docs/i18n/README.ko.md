@@ -54,6 +54,8 @@
 
 ## 미리보기
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@
         <sub><b>여러 장치 동시 표시</b>: 순서 변경, 별명 지정, 원하지 않는 장치 숨기기 지원.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

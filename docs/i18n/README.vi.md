@@ -54,6 +54,8 @@ Nếu bạn dùng chuột không dây của một hãng, tai nghe hãng khác v�
 
 ## Xem trước
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Nếu bạn dùng chuột không dây của một hãng, tai nghe hãng khác v�
         <sub><b>Nhiều thiết bị cùng lúc</b>: Sắp xếp thứ tự, đổi tên hoặc ẩn thiết bị không cần xem.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@ Nếu bạn dùng chuột không dây của một hãng, tai nghe hãng khác v�
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

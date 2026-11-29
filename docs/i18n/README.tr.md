@@ -54,6 +54,8 @@ Bir markadan kablosuz fare, başka bir markadan kulaklık ve üstüne bir Blueto
 
 ## Önizleme
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Bir markadan kablosuz fare, başka bir markadan kulaklık ve üstüne bir Blueto
         <sub><b>Birden fazla cihaz</b>: Cihazları yeniden sıralayın, adlandırın veya istemediklerinizi gizleyin.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="macOS Menü Çubuğunda BatteryDock" /><br /><br />
@@ -77,7 +86,9 @@ Bir markadan kablosuz fare, başka bir markadan kulaklık ve üstüne bir Blueto
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

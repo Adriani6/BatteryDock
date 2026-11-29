@@ -54,6 +54,8 @@ Wer eine kabellose Maus einer Marke, ein Headset einer anderen und einen Bluetoo
 
 ## Vorschau
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Wer eine kabellose Maus einer Marke, ein Headset einer anderen und einen Bluetoo
         <sub><b>Mehrere Geräte</b>: Reihenfolge ändern, umbenennen oder einzelne Geräte ausblenden.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@ Wer eine kabellose Maus einer Marke, ein Headset einer anderen und einen Bluetoo
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

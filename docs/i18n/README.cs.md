@@ -54,6 +54,8 @@ Pokud používáte bezdrátovou myš jedné značky, sluchátka druhé a k tomu 
 
 ## Náhled
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Pokud používáte bezdrátovou myš jedné značky, sluchátka druhé a k tomu 
         <sub><b>Více zařízení</b>: Změňte pořadí, přejmenujte nebo skryjte vybraná zařízení.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock v řádku nabídek macOS" /><br /><br />
@@ -77,7 +86,9 @@ Pokud používáte bezdrátovou myš jedné značky, sluchátka druhé a k tomu 
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

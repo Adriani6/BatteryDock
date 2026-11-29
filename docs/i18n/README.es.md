@@ -54,6 +54,8 @@ Si usas un ratón inalámbrico de una marca, unos auriculares de otra y encima u
 
 ## Vista previa
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Si usas un ratón inalámbrico de una marca, unos auriculares de otra y encima u
         <sub><b>Varios periféricos a la vez</b>: Reordena tus dispositivos, cámbiales el nombre u oculta los que no quieras ver.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@ Si usas un ratón inalámbrico de una marca, unos auriculares de otra y encima u
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

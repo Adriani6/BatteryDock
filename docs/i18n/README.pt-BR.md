@@ -54,6 +54,8 @@ Se você usa um mouse sem fio de uma marca, um headset de outra e ainda um contr
 
 ## Prévia
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Se você usa um mouse sem fio de uma marca, um headset de outra e ainda um contr
         <sub><b>Vários periféricos</b>: Reordene dispositivos, renomeie ou oculte os que não quiser ver.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@ Se você usa um mouse sem fio de uma marca, um headset de outra e ainda um contr
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

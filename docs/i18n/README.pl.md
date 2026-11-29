@@ -54,6 +54,8 @@ Jeśli używasz bezprzewodowej myszy jednej marki, słuchawek innej i do tego ko
 
 ## Podgląd
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Jeśli używasz bezprzewodowej myszy jednej marki, słuchawek innej i do tego ko
         <sub><b>Wiele urządzeń</b>: Zmieniaj kolejność, nadawaj własne nazwy lub ukrywaj wybrane urządzenia.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock na pasku menu macOS" /><br /><br />
@@ -77,7 +86,9 @@ Jeśli używasz bezprzewodowej myszy jednej marki, słuchawek innej i do tego ko
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

@@ -54,6 +54,8 @@ Se usi un mouse wireless di un marchio, delle cuffie di un altro e in più un co
 
 ## Anteprima
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Se usi un mouse wireless di un marchio, delle cuffie di un altro e in più un co
         <sub><b>Più periferiche</b>: Riordina i dispositivi, rinominali o nascondi quelli che non ti servono.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@ Se usi un mouse wireless di un marchio, delle cuffie di un altro e in più un co
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

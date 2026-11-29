@@ -54,6 +54,8 @@ If you use a wireless mouse from one brand, a headset from another, and a Blueto
 
 ## Preview
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ If you use a wireless mouse from one brand, a headset from another, and a Blueto
         <sub><b>Multiple peripherals side by side</b>: Reorder devices, rename them, or hide the ones you do not want to see.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@ If you use a wireless mouse from one brand, a headset from another, and a Blueto
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

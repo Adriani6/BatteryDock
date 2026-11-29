@@ -54,6 +54,8 @@ Als je een draadloze muis van het ene merk gebruikt, een headset van een ander e
 
 ## Voorbeeld
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Als je een draadloze muis van het ene merk gebruikt, een headset van een ander e
         <sub><b>Meerdere apparaten</b>: Verander de volgorde, geef namen of verberg apparaten.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in de macOS-menubalk" /><br /><br />
@@ -77,7 +86,9 @@ Als je een draadloze muis van het ene merk gebruikt, een headset van een ander e
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

@@ -54,6 +54,8 @@ Jika Anda memakai mouse nirkabel dari satu merek, headset dari merek lain, serta
 
 ## Pratinjau
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Jika Anda memakai mouse nirkabel dari satu merek, headset dari merek lain, serta
         <sub><b>Banyak perangkat sekaligus</b>: Urutkan perangkat, ubah nama, atau sembunyikan yang tidak diperlukan.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@ Jika Anda memakai mouse nirkabel dari satu merek, headset dari merek lain, serta
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">

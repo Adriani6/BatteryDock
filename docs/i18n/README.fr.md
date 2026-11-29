@@ -54,6 +54,8 @@ Si vous utilisez une souris sans fil d'une marque, un casque d'une autre et une 
 
 ## Aperçu
 
+### Windows
+
 <div align="center">
   <table>
     <tr>
@@ -66,6 +68,13 @@ Si vous utilisez une souris sans fil d'une marque, un casque d'une autre et une 
         <sub><b>Plusieurs périphériques</b>: Réorganisez vos appareils, renommez-les ou masquez ceux que vous ne voulez pas voir.</sub>
       </td>
     </tr>
+  </table>
+</div>
+
+### macOS
+
+<div align="center">
+  <table>
     <tr>
       <td align="center" valign="middle" width="50%">
         <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock in the macOS Menu Bar" /><br /><br />
@@ -77,7 +86,9 @@ Si vous utilisez une souris sans fil d'une marque, un casque d'une autre et une 
       </td>
     </tr>
   </table>
-  <br />
+</div>
+
+<div align="center">
   <table>
     <tr>
       <td align="center" valign="top" width="33%">
