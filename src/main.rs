@@ -327,6 +327,9 @@ fn sync_dock_window_once(
 
 impl BatteryDockApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        #[cfg(target_os = "macos")]
+        crate::platform::macos::configure_macos_app_mode(true);
+
         let mut visuals = egui::Visuals::dark();
         visuals.panel_fill = egui::Color32::TRANSPARENT;
         visuals.window_fill = egui::Color32::from_rgb(22, 24, 29);

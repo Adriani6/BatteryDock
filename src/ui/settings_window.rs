@@ -1473,7 +1473,11 @@ pub fn run_standalone_settings() -> eframe::Result<()> {
     eframe::run_native(
         "BatteryDock Settings",
         native_options,
-        Box::new(|cc| Ok(Box::new(SettingsApp::new(cc)))),
+        Box::new(|cc| {
+            #[cfg(target_os = "macos")]
+            crate::platform::macos::configure_macos_app_mode(false);
+            Ok(Box::new(SettingsApp::new(cc)))
+        }),
     )
 }
 

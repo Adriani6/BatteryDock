@@ -151,3 +151,51 @@ pub fn restart_app() {
 pub fn load_embedded_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
     None
 }
+
+const EMBEDDED_ICON_PNG: &[u8] = include_bytes!("../../assets/icon.png");
+
+/// Configures macOS NSApplication activation policy and Dock icon.
+/// - `is_background_agent = true`: hides from the macOS Dock (Menu Bar agent only).
+/// - `is_background_agent = false`: shows in the macOS Dock with the BatteryDock icon (Settings window).
+pub fn configure_macos_app_mode(is_background_agent: bool) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+
+    let apply = move || unsafe {
+        let Some(ns_app_cls) = AnyClass::get(c"NSApplication") else {
+            return;
+        };
+        let app: *mut AnyObject = msg_send![ns_app_cls, sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        // 1 = NSApplicationActivationPolicyAccessory (no Dock icon)
+        // 0 = NSApplicationActivationPolicyRegular (normal Dock icon)
+        let policy: isize = if is_background_agent { 1 } else { 0 };
+        let _: Bool = msg_send![app, setActivationPolicy: policy];
+
+        if !is_background_agent {
+            if let (Some(ns_data_cls), Some(ns_image_cls)) =
+                (AnyClass::get(c"NSData"), AnyClass::get(c"NSImage"))
+            {
+                let data: *mut AnyObject = msg_send![
+                    ns_data_cls,
+                    dataWithBytes: EMBEDDED_ICON_PNG.as_ptr() as *const std::ffi::c_void,
+                    length: EMBEDDED_ICON_PNG.len()
+                ];
+                if !data.is_null() {
+                    let alloc_img: *mut AnyObject = msg_send![ns_image_cls, alloc];
+                    let img: *mut AnyObject = msg_send![alloc_img, initWithData: data];
+                    if !img.is_null() {
+                        let _: () = msg_send![app, setApplicationIconImage: img];
+                        let _: () = msg_send![img, release];
+                    }
+                }
+            }
+            let _: () = msg_send![app, activateIgnoringOtherApps: Bool::YES];
+        }
+    };
+
+    apply();
+    dispatch2::DispatchQueue::main().exec_async(apply);
+}
