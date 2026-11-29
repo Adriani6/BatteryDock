@@ -4,14 +4,14 @@
 
 # BatteryDock
 
-**Alla dina trådlösa enheters batterinivåer i en ren, inbyggd kapsel i Windows aktivitetsfält. Ingen bloatware.**
+**Alla dina trådlösa enheters batterinivåer i en ren, inbyggd docka för Windows och macOS. Ingen bloatware.**
 
 [![GitHub stars](https://img.shields.io/github/stars/jorjanion/BatteryDock?style=flat-square&logo=github)](https://github.com/jorjanion/BatteryDock/stargazers)
 [![Latest Release](https://img.shields.io/github/v/release/jorjanion/BatteryDock?style=flat-square&color=22c55e)](https://github.com/jorjanion/BatteryDock/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/jorjanion/BatteryDock/total?style=flat-square&color=38bdf8)](https://github.com/jorjanion/BatteryDock/releases)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/jorjanion/BatteryDock/release.yml?branch=main&style=flat-square)](https://github.com/jorjanion/BatteryDock/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](../../LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/jorjanion/BatteryDock)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-0078D6?style=flat-square)](https://github.com/jorjanion/BatteryDock)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-orange?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 
 [Ladda ner v1.0.0](https://github.com/jorjanion/BatteryDock/releases/latest) · [Rapportera bugg](https://github.com/jorjanion/BatteryDock/issues/new) · [Begär enhetsstöd](https://github.com/jorjanion/BatteryDock/issues/new?template=device-support.md) · [Ändringslogg](../../CHANGELOG.md)
@@ -46,9 +46,9 @@
 
 ---
 
-Använder du trådlös mus från ett märke, headset från ett annat och en Bluetooth-handkontroll behöver du ofta flera tunga bakgrundsprogram bara för att se batteriet i Windows.
+Använder du trådlös mus från ett märke, headset från ett annat och dessutom en Bluetooth-handkontroll eller hörlurar krävs ofta tre tunga bakgrundsprogram eller krångligt letande i systeminställningarna bara för att se batterinivåerna.
 
-**BatteryDock** ersätter allt med en enda ~4 MB native Rust-app direkt i aktivitetsfältet i Windows 10/11. Inget Electron, ingen telemetri och inga konton.
+**BatteryDock** ersätter allt med en enda lättviktig native Rust-app: en flytande kapsel direkt i aktivitetsfältet i Windows 10/11 och en inbyggd menyradssymbol på macOS (Apple Silicon och Intel). Inget Electron, ingen telemetri, inga konton och inga tillverkarsviter behövs.
 
 ---
 
@@ -64,6 +64,16 @@ Använder du trådlös mus från ett märke, headset från ett annat och en Blue
       <td align="center" valign="middle" width="50%">
         <img src="../screenshots/dock-multi.png" alt="BatteryDock multiple peripherals pill" /><br /><br />
         <sub><b>Flera enheter</b>: Ändra ordning, döp om eller dölj enheter.</sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" valign="middle" width="50%">
+        <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock i macOS menyrad" /><br /><br />
+        <sub><b>macOS menyrad</b>: Inbyggd batteriikon och live-procent direkt i den övre raden, som körs tyst i bakgrunden utan att ta plats i Dock.</sub>
+      </td>
+      <td align="center" valign="middle" width="50%">
+        <img src="../../docs/screenshots/macos-menu.png" alt="BatteryDock snabbmeny i macOS menyrad" /><br /><br />
+        <sub><b>macOS snabbmeny</b>: Klicka på menyradssymbolen för att se varje ansluten enhet och hoppa direkt till Inställningar eller uppdatera.</sub>
       </td>
     </tr>
   </table>
@@ -90,11 +100,16 @@ Använder du trådlös mus från ett märke, headset från ett annat och en Blue
 
 ## Funktioner
 
-### Minimalistisk kapsel i aktivitetsfältet
+### Minimalistisk kapsel i aktivitetsfältet (Windows och valfri på macOS)
 - **4 teman:** Välj **Liquid Glass** (ultratransparent), **Mörk**, **Ljus** eller **System** (följer Windows-temat).
 - **Enkelt och rent:** Vänsterklick öppnar Inställningar, högerklick öppnar snabbmenyn, eller dra kapseln till valfri skärm.
 - **Smart hantering:** Ligger stadigt ovanför aktivitetsfältet även med Start eller Sök öppet och döljs automatiskt vid helskärm.
 - **Anpassad layout:** Ordna om enheter med ett klick, ge smeknamn, dölj enheter eller slå av/på procenttext.
+
+### Inbyggt menyrads-läge på macOS
+- **Menyraden i fokus:** På macOS bor BatteryDock som standard i den övre menyraden med batteriikon och live-procent för upp till 3 enheter sida vid sida, plus hela enhetslistan i rullgardinsmenyn.
+- **Tyst bakgrundsagent:** Körs diskret i bakgrunden utan Dock-ikon i viloläge. När du öppnar Inställningar visas den i Dock med BatteryDock-ikonen och försvinner igen när fönstret stängs.
+- **Valfri flytande kapsel:** Föredrar du den flytande batterikapseln även på macOS? Du kan aktivera den när som helst under **Inställningar > Placering**.
 
 ### Valfritt spel- och helskärmsöverlägg (HUD)
 - **Avstängt som standard** så helskärmsvideor aldrig störs.
@@ -116,15 +131,16 @@ Använder du trådlös mus från ett märke, headset från ett annat och en Blue
 
 ## Hårdvara som stöds
 
-BatteryDock läser direkt från hårdvaran via HID, WinRT och Bluetooth utan tillverkarprogram.
+BatteryDock läser direkt från hårdvaran via HID, WinRT, macOS IOKit och Bluetooth utan tillverkarprogram i bakgrunden.
 
 | Kategori | Protokoll / Metod | Exempel som stöds |
 | :--- | :--- | :--- |
+| **Apple & macOS Bluetooth** | Apple IOKit (`ioreg` / HID) | AirPods, AirPods Pro / Max, Magic Mouse, Magic Keyboard, Magic Trackpad samt Bluetooth-ljud och inmatningsenheter på macOS |
 | **Logitech Wireless** | Direct HID++ 2.0 & G HUB IPC | Lightspeed headsets (G733, G535, G935, G435), mice (G PRO, Superlight, G502, MX Master), keyboards (G915) |
 | **Razer Wireless** | Native Razer HyperSpeed HID | Viper, DeathAdder, Basilisk, Naga, Cobra, BlackWidow, Barracuda, BlackShark |
 | **SteelSeries, Corsair & Glorious** | Native USB-HID | Arctis / Aerox / Rival, Corsair wireless mice & headsets, Glorious Model O / D |
 | **HyperX & Astro Gaming** | Native Wireless Audio HID | HyperX Cloud II / III / Alpha / Flight / Stinger Wireless, Astro A50 / A30 |
-| **Bluetooth Classic & BLE** | Windows PnP (`DEVPKEY_Bluetooth_Battery`) & BLE GATT | Sony WH/WF series (WH-1000XM4/XM5, WH-CH720N), JBL (Tune 770NC, Live), Bose, Sennheiser, AirPods, BT mice & keyboards |
+| **Bluetooth Classic & BLE** | Windows PnP (`DEVPKEY_Bluetooth_Battery`), BLE GATT och macOS IOKit | Sony WH/WF series (WH-1000XM4/XM5, WH-CH720N), JBL (Tune 770NC, Live), Bose, Sennheiser, AirPods, BT mice & keyboards |
 | **Xbox Controllers** | XInput & Windows Gaming Input (WinRT) | Xbox Series X/S, Xbox One, Xbox Elite Series 2 |
 | **PlayStation Controllers** | Direct Sony USB & Bluetooth HID | DualSense, DualSense Edge, DualShock 4 (USB, BT, & Wireless Adapter) |
 | **Nintendo Controllers** | Direct Nintendo HID | Switch Pro Controller, Joy-Con L/R |
@@ -135,25 +151,40 @@ BatteryDock läser direkt från hårdvaran via HID, WinRT och Bluetooth utan til
 
 Hämta senaste versionen på **[Releases-sidan](https://github.com/jorjanion/BatteryDock/releases/latest)**:
 
-1. Ladda ner **`BatteryDock-Setup-v1.0.0.exe`** (installerare) eller **`BatteryDock-Windows-Portable.zip`** (portabel).
-2. Starta appen och aktivera gärna autostart med Windows i inställningarna.
-3. Kapseln visas bredvid klockan med inbyggda GitHub-uppdateringar.
+### Windows (10 / 11)
+1. Ladda ner **`BatteryDock-Setup-v1.0.0.exe`** (installerare) eller **`BatteryDock-Windows-Portable.zip`** (portabel version utan installation).
+2. Starta appen och aktivera gärna **Starta BatteryDock när Windows startar** i Inställningar.
+3. Kapseln visas bredvid klockan i aktivitetsfältet med inbyggda GitHub-uppdateringar (kan stängas av i Inställningar).
 
-### Om Windows SmartScreen
-Eftersom BatteryDock är gratis öppen källkod utan betalt certifikat kan SmartScreen visa en varning första gången. Klicka på **Mer information** och **Kör ändå**. Alla byggen skapas öppet i [`.github/workflows/release.yml`](../../.github/workflows/release.yml).
+### macOS (Apple Silicon & Intel)
+1. Ladda ner **`BatteryDock-macOS.dmg`** (Universal-binär för både Apple Silicon- och Intel-Macar).
+2. Öppna DMG-filen och dra **BatteryDock** till mappen **Program** (**Applications**).
+3. Starta BatteryDock. Du ser batteriikonen och live-procent i den övre menyraden, och kan valfritt aktivera **Starta BatteryDock med macOS** i Inställningar.
+
+### Säkerhetsnotiser (SmartScreen & macOS Gatekeeper)
+Eftersom BatteryDock är ett kostnadsfritt öppen källkodsprojekt utan betalt kodsigneringscertifikat:
+- **Windows SmartScreen** kan visa *"Windows skyddade din dator"* vid första starten. Klicka på **Mer information** och sedan **Kör ändå**.
+- **macOS Gatekeeper** kan ange att appen inte kan verifieras. Högerklicka på **BatteryDock.app** och välj **Öppna**, eller gå till **Systeminställningar > Integritet och säkerhet > Öppna ändå** (alternativt kör `xattr -cr /Applications/BatteryDock.app`).
+
+Varje release-binär kompileras öppet från källkoden på GitHub-runners i [`.github/workflows/release.yml`](../../.github/workflows/release.yml), och du kan granska eller bygga koden själv när som helst.
 
 ---
 
 ## Konfiguration
 
-Inställningar sparas i `%APPDATA%\jorjanion\BatteryDock\config\config.toml` (historik i `history.toml`) och uppdateras direkt.
+Inställningar sparas i en vanlig TOML-fil (tillsammans med `history.toml` för batteritrender i samma mapp):
+- **Windows:** `%APPDATA%\jorjanion\BatteryDock\config\config.toml`
+- **macOS:** `~/Library/Application Support/com.jorjanion.BatteryDock/config.toml`
+
+Allt kan justeras live i fönstret Inställningar och ändringar synkas direkt utan omstart.
 
 ---
 
 ## Bygg från källkod
 
-Krav: Windows 10/11 och [Rust](https://rustup.rs/) (stabil MSVC-toolchain).
+Krav: Windows 10/11 (MSVC-toolchain) eller macOS (Xcode Command Line Tools), samt [Rust](https://rustup.rs/).
 
+**Windows:**
 ```powershell
 git clone https://github.com/jorjanion/BatteryDock.git
 cd BatteryDock
@@ -162,6 +193,16 @@ cargo build --release --locked
 .\target\release\battery-dock.exe
 ```
 
+**macOS:**
+```bash
+git clone https://github.com/jorjanion/BatteryDock.git
+cd BatteryDock
+cargo test --locked
+cargo build --release --locked
+./target/release/battery-dock
+```
+*(För att bygga Universal `.app`-paketet och `.dmg` på macOS, kör `./scripts/package_macos.sh` med både `aarch64-apple-darwin` och `x86_64-apple-darwin` installerade.)*
+
 ---
 
 ## Bidra, Issues & Pull Requests
@@ -169,7 +210,7 @@ cargo build --release --locked
 BatteryDock är öppen källkod och community-drivet. Buggrapporter, översättningar, enhetsönskemål och PR:er är alltid välkomna.
 
 - **Saknas din enhet?** Öppna en **[enhetsförfrågan](https://github.com/jorjanion/BatteryDock/issues/new?template=device-support.md)**. Klicka på **Inställningar > Anpassning > Kopiera hårdvarudiagnostik** och klistra in den anonymiserade rapporten.
-- **Bugg eller idé?** Öppna ett **[Issue](https://github.com/jorjanion/BatteryDock/issues)** med Windows-version och steg.
+- **Bugg eller idé?** Öppna ett **[Issue](https://github.com/jorjanion/BatteryDock/issues)** med din OS-version (Windows eller macOS) och steg för att återskapa problemet.
 - **Vill du bidra med kod?** Pull Requests är mycket välkomna. Kör `cargo test --locked` och `cargo clippy --locked` innan du skickar.
 
 ---

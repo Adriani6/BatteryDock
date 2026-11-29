@@ -4,14 +4,14 @@
 
 # BatteryDock
 
-**Stav baterie všech bezdrátových periferií v jedné čisté nativní liště pro Windows. Bez těžkého softwaru výrobců.**
+**Stav baterie všech bezdrátových periferií v jedné čisté nativní liště pro Windows a macOS. Bez zbytečného softwaru výrobců.**
 
 [![GitHub stars](https://img.shields.io/github/stars/jorjanion/BatteryDock?style=flat-square&logo=github)](https://github.com/jorjanion/BatteryDock/stargazers)
 [![Latest Release](https://img.shields.io/github/v/release/jorjanion/BatteryDock?style=flat-square&color=22c55e)](https://github.com/jorjanion/BatteryDock/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/jorjanion/BatteryDock/total?style=flat-square&color=38bdf8)](https://github.com/jorjanion/BatteryDock/releases)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/jorjanion/BatteryDock/release.yml?branch=main&style=flat-square)](https://github.com/jorjanion/BatteryDock/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](../../LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/jorjanion/BatteryDock)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-0078D6?style=flat-square)](https://github.com/jorjanion/BatteryDock)
 [![Rust](https://img.shields.io/badge/Built%20with-Rust-orange?style=flat-square&logo=rust)](https://www.rust-lang.org/)
 
 [Stáhnout v1.0.0](https://github.com/jorjanion/BatteryDock/releases/latest) · [Nahlásit chybu](https://github.com/jorjanion/BatteryDock/issues/new) · [Požádat o podporu zařízení](https://github.com/jorjanion/BatteryDock/issues/new?template=device-support.md) · [Změny](../../CHANGELOG.md)
@@ -46,9 +46,9 @@
 
 ---
 
-Pokud používáte bezdrátovou myš jedné značky, sluchátka druhé a Bluetooth ovladač, kontrola baterie ve Windows často znamená mít spuštěné tři náročné aplikace na pozadí.
+Pokud používáte bezdrátovou myš jedné značky, sluchátka druhé a k tomu Bluetooth ovladač nebo sluchátka, kontrola stavu baterie obvykle znamená mít spuštěné tři náročné aplikace na pozadí nebo složitě hledat v nastavení systému.
 
-**BatteryDock** to nahrazuje jedinou ~4 MB nativní aplikací v Rustu přímo na hlavním panelu Windows 10/11. Žádný Electron, žádná telemetrie, žádné účty.
+**BatteryDock** to vše nahrazuje jednou lehkou nativní aplikací v Rustu: plovoucí pilulkou na hlavním panelu Windows 10/11 a nativní ikonou v řádku nabídek na macOS (Apple Silicon i Intel). Žádný Electron, žádná telemetrie, žádné účty a žádný software výrobců.
 
 ---
 
@@ -64,6 +64,16 @@ Pokud používáte bezdrátovou myš jedné značky, sluchátka druhé a Bluetoo
       <td align="center" valign="middle" width="50%">
         <img src="../screenshots/dock-multi.png" alt="BatteryDock multiple peripherals pill" /><br /><br />
         <sub><b>Více zařízení</b>: Změňte pořadí, přejmenujte nebo skryjte vybraná zařízení.</sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" valign="middle" width="50%">
+        <img src="../../docs/screenshots/macos-menubar.png" alt="BatteryDock v řádku nabídek macOS" /><br /><br />
+        <sub><b>Řádek nabídek macOS</b>: Nativní ikona baterie a aktuální procenta přímo v horní liště, tiše na pozadí bez zahlcení Docku.</sub>
+      </td>
+      <td align="center" valign="middle" width="50%">
+        <img src="../../docs/screenshots/macos-menu.png" alt="Rychlá nabídka BatteryDock v macOS" /><br /><br />
+        <sub><b>Rychlá nabídka macOS</b>: Kliknutím na ikonu v řádku nabídek zobrazíte všechna připojená zařízení a můžete rovnou otevřít Nastavení nebo obnovit seznam.</sub>
       </td>
     </tr>
   </table>
@@ -90,11 +100,16 @@ Pokud používáte bezdrátovou myš jedné značky, sluchátka druhé a Bluetoo
 
 ## Funkce
 
-### Minimalistický ukazatel na hlavním panelu
+### Minimalistický ukazatel na hlavním panelu (Windows a volitelně macOS)
 - **4 motivy:** **Liquid Glass** (průhledný), **Tmavý**, **Světlý** nebo **Systémový** (automaticky podle Windows).
 - **Čisté ovládání:** Levý klik otevře nastavení, pravý rychlou nabídku a tažením jej přesunete na jakýkoli monitor.
 - **Chytré chování:** Zůstává nad hlavním panelem i při otevření Startu či Hledání a automaticky se skryje při videu či hře na celou obrazovku.
 - **Vlastní rozvržení:** Přesouvejte pořadí jedním kliknutím, přejmenujte či skryjte zařízení nebo zapněte/vypněte procenta.
+
+### Nativní režim řádku nabídek macOS
+- **Řádek nabídek na prvním místě:** Na macOS žije BatteryDock ve výchozím nastavení v horním řádku nabídek s ikonou baterie a aktuálními procenty až pro 3 zařízení vedle sebe, plus kompletní seznam zařízení v rozbalovací nabídce.
+- **Tichý agent na pozadí:** Běží čistě na pozadí bez ikony v Docku, když je neaktivní. Po otevření Nastavení se v Docku zobrazí ikona BatteryDock a po zavření opět zmizí.
+- **Volitelná plovoucí pilulka:** Dáváte přednost plovoucí bateriové pilulce i na macOS? Kdykoli ji můžete zapnout v **Nastavení > Umístění panelu**.
 
 ### Volitelný herní překryv (HUD)
 - **Ve výchozím stavu vypnutý**, aby nerušil při sledování filmů a YouTube.
@@ -116,15 +131,16 @@ Pokud používáte bezdrátovou myš jedné značky, sluchátka druhé a Bluetoo
 
 ## Podporovaný hardware
 
-BatteryDock komunikuje s hardwarem přímo přes HID, WinRT a Bluetooth bez softwaru výrobců.
+BatteryDock komunikuje s hardwarem přímo přes HID, WinRT, macOS IOKit a Bluetooth bez zbytečného softwaru výrobců na pozadí.
 
 | Kategorie | Protokol / Metoda | Podporované příklady |
 | :--- | :--- | :--- |
+| **Apple & macOS Bluetooth** | Apple IOKit (`ioreg` / HID) | AirPods, AirPods Pro / Max, Magic Mouse, Magic Keyboard, Magic Trackpad a Bluetooth audio či vstupní zařízení na macOS |
 | **Logitech Wireless** | Direct HID++ 2.0 & G HUB IPC | Lightspeed headsets (G733, G535, G935, G435), mice (G PRO, Superlight, G502, MX Master), keyboards (G915) |
 | **Razer Wireless** | Native Razer HyperSpeed HID | Viper, DeathAdder, Basilisk, Naga, Cobra, BlackWidow, Barracuda, BlackShark |
 | **SteelSeries, Corsair & Glorious** | Native USB-HID | Arctis / Aerox / Rival, Corsair wireless mice & headsets, Glorious Model O / D |
 | **HyperX & Astro Gaming** | Native Wireless Audio HID | HyperX Cloud II / III / Alpha / Flight / Stinger Wireless, Astro A50 / A30 |
-| **Bluetooth Classic & BLE** | Windows PnP (`DEVPKEY_Bluetooth_Battery`) & BLE GATT | Sony WH/WF series (WH-1000XM4/XM5, WH-CH720N), JBL (Tune 770NC, Live), Bose, Sennheiser, AirPods, BT mice & keyboards |
+| **Bluetooth Classic & BLE** | Windows PnP (`DEVPKEY_Bluetooth_Battery`), BLE GATT a macOS IOKit | Sony WH/WF series (WH-1000XM4/XM5, WH-CH720N), JBL (Tune 770NC, Live), Bose, Sennheiser, AirPods, BT mice & keyboards |
 | **Xbox Controllers** | XInput & Windows Gaming Input (WinRT) | Xbox Series X/S, Xbox One, Xbox Elite Series 2 |
 | **PlayStation Controllers** | Direct Sony USB & Bluetooth HID | DualSense, DualSense Edge, DualShock 4 (USB, BT, & Wireless Adapter) |
 | **Nintendo Controllers** | Direct Nintendo HID | Switch Pro Controller, Joy-Con L/R |
@@ -135,25 +151,40 @@ BatteryDock komunikuje s hardwarem přímo přes HID, WinRT a Bluetooth bez soft
 
 Stáhněte nejnovější verzi na **[stránce Releases](https://github.com/jorjanion/BatteryDock/releases/latest)**:
 
-1. Stáhněte **`BatteryDock-Setup-v1.0.0.exe`** (instalátor) nebo **`BatteryDock-Windows-Portable.zip`** (přenosná verze).
-2. Spusťte aplikaci a volitelně zapněte spuštění při startu Windows v nastavení.
-3. Panel se zobrazí vedle hodin s automatickými aktualizacemi z GitHubu.
+### Windows (10 / 11)
+1. Stáhněte **`BatteryDock-Setup-v1.0.0.exe`** (instalátor) nebo **`BatteryDock-Windows-Portable.zip`** (přenosná verze bez instalace).
+2. Spusťte aplikaci a volitelně zapněte spuštění při startu Windows v Nastavení.
+3. Panel se zobrazí vedle hodin s automatickými aktualizacemi z GitHubu (lze vypnout v Nastavení).
 
-### Poznámka k Windows SmartScreen
-Protože je BatteryDock bezplatný open-source projekt bez placeného certifikátu, SmartScreen může při prvním spuštění zobrazit varování. Klikněte na **Další informace** a **Přesto spustit**. Všechny soubory jsou sestavovány veřejně v [`.github/workflows/release.yml`](../../.github/workflows/release.yml).
+### macOS (Apple Silicon i Intel)
+1. Stáhněte **`BatteryDock-macOS.dmg`** (univerzální binárka pro Macy s Apple Silicon i Intel).
+2. Otevřete DMG a přetáhněte **BatteryDock** do složky **Aplikace** (**Applications**).
+3. Spusťte BatteryDock. V horním řádku nabídek uvidíte ikonu baterie s aktuálními procenty a v Nastavení můžete volitelně zapnout **Spustit BatteryDock při startu macOS**.
+
+### Bezpečnostní poznámky (SmartScreen a macOS Gatekeeper)
+Protože je BatteryDock bezplatný open-source projekt bez placeného podpisového certifikátu:
+- **Windows SmartScreen** může při prvním spuštění zobrazit *"Systém Windows ochránil váš počítač"*. Klikněte na **Další informace** a poté na **Přesto spustit**.
+- **macOS Gatekeeper** může uvést, že aplikaci nelze ověřit. Klikněte pravým tlačítkem na **BatteryDock.app** a zvolte **Otevřít**, nebo přejděte do **Nastavení systému > Soukromí a zabezpečení > Přesto otevřít** (případně spusťte `xattr -cr /Applications/BatteryDock.app`).
+
+Každá binárka vydání je sestavována veřejně ze zdrojového kódu na GitHub runnerech v [`.github/workflows/release.yml`](../../.github/workflows/release.yml) a kód si můžete kdykoli zkontrolovat nebo sami sestavit.
 
 ---
 
 ## Konfigurace
 
-Nastavení je uloženo v `%APPDATA%\jorjanion\BatteryDock\config\config.toml` (historie v `history.toml`) a změny platí ihned.
+Nastavení se ukládá do prostého souboru TOML (spolu se souborem `history.toml` pro trendy baterie ve stejné složce):
+- **Windows:** `%APPDATA%\jorjanion\BatteryDock\config\config.toml`
+- **macOS:** `~/Library/Application Support/com.jorjanion.BatteryDock/config.toml`
+
+Vše lze upravovat živě v okně Nastavení a změny se projeví ihned bez restartu.
 
 ---
 
 ## Sestavení ze zdrojového kódu
 
-Požadavky: Windows 10/11 a [Rust](https://rustup.rs/) (stabilní MSVC).
+Požadavky: Windows 10/11 (MSVC toolchain) nebo macOS (Xcode Command Line Tools) a [Rust](https://rustup.rs/).
 
+**Windows:**
 ```powershell
 git clone https://github.com/jorjanion/BatteryDock.git
 cd BatteryDock
@@ -162,6 +193,16 @@ cargo build --release --locked
 .\target\release\battery-dock.exe
 ```
 
+**macOS:**
+```bash
+git clone https://github.com/jorjanion/BatteryDock.git
+cd BatteryDock
+cargo test --locked
+cargo build --release --locked
+./target/release/battery-dock
+```
+*(Pro sestavení univerzálního balíčku `.app` a `.dmg` na macOS spusťte `./scripts/package_macos.sh` s nainstalovanými cíli `aarch64-apple-darwin` a `x86_64-apple-darwin`.)*
+
 ---
 
 ## Přispívání, Issues a Pull Requesty
@@ -169,7 +210,7 @@ cargo build --release --locked
 BatteryDock je open source řízený komunitou. Hlášení chyb, překlady, návrhy zařízení i PR jsou vždy vítány.
 
 - **Vaše zařízení se nezobrazuje?** Otevřete **[žádost o podporu zařízení](https://github.com/jorjanion/BatteryDock/issues/new?template=device-support.md)**. Klikněte na **Nastavení > Přizpůsobení > Kopírovat diagnostiku hardwaru** a vložte anonymizovaný výpis.
-- **Chyba nebo nápad?** Otevřete **[Issue](https://github.com/jorjanion/BatteryDock/issues)** s verzí Windows a popisem.
+- **Chyba nebo nápad?** Otevřete **[Issue](https://github.com/jorjanion/BatteryDock/issues)** s verzí vašeho OS (Windows nebo macOS) a kroky k reprodukci.
 - **Chcete přidat kód?** Pull Requesty jsou vítány. Před odesláním spusťte `cargo test --locked` a `cargo clippy --locked`.
 
 ---
