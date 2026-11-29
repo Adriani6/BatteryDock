@@ -223,6 +223,8 @@ fn build_geometry_for_display(display_id: u32) -> MonitorTaskbarGeometry {
             geometry: TaskbarGeometry {
                 taskbar_rect,
                 tray_rect,
+                apps_right: None,
+                is_secondary: !is_main,
                 taskbar_hwnd: 0,
                 monitor_rect,
                 dpi_scale: scale,
