@@ -176,6 +176,9 @@ pub struct AppConfig {
     /// Draw icons straight on the taskbar, without the pill background and border.
     #[serde(default = "default_true")]
     pub native_look: bool,
+    /// Draw the percentage number centred on a larger battery icon instead of beside it.
+    #[serde(default)]
+    pub percentage_inside_battery: bool,
     /// Monitors (by system name, e.g. `\\.\DISPLAY2`) where no dock is shown.
     #[serde(default)]
     pub disabled_monitors: Vec<String>,
@@ -255,6 +258,7 @@ impl Default for AppConfig {
             device_order: Vec::new(),
             device_configs: std::collections::HashMap::new(),
             native_look: true,
+            percentage_inside_battery: false,
             disabled_monitors: Vec::new(),
             secondary_clock_gap: 0.0,
             power_button_enabled: true,

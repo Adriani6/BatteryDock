@@ -155,6 +155,33 @@ impl DevicePainter {
         pulse_alpha: f32,
         is_light: bool,
     ) {
+        Self::paint_battery_meter_labeled(
+            painter,
+            rect,
+            percentage,
+            is_charging,
+            low_threshold,
+            crit_threshold,
+            pulse_alpha,
+            is_light,
+            None,
+        );
+    }
+
+    /// Like `paint_battery_meter_themed`, optionally with `label` (the percentage) centred on
+    /// the battery. With a label the inner charging bolt is left out so the number stays clear.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_battery_meter_labeled(
+        painter: &egui::Painter,
+        rect: Rect,
+        percentage: u8,
+        is_charging: bool,
+        low_threshold: u8,
+        crit_threshold: u8,
+        pulse_alpha: f32,
+        is_light: bool,
+        label: Option<&str>,
+    ) {
         let pct = percentage.min(100);
 
         // Determine battery fill color
@@ -216,6 +243,11 @@ impl DevicePainter {
             painter.rect_filled(fill_rect, 1.5, fill_color);
         }
 
+        if let Some(text) = label {
+            Self::paint_meter_label(painter, shell_rect, padding, fill_w, text, is_light);
+            return;
+        }
+
         // Crisp vector lightning bolt icon inside meter if charging
         if is_charging {
             let center = shell_rect.center();
@@ -223,6 +255,68 @@ impl DevicePainter {
             let outline = Color32::from_black_alpha(150);
             Self::draw_bolt_triangles(painter, center, 2.6, 4.4, outline);
             Self::draw_bolt_triangles(painter, center, 2.0, 3.8, bolt_color);
+        }
+    }
+
+    /// Text colours for a label drawn on the battery: `(over the fill, over the empty part)`.
+    /// Every fill colour is bright, so near-black reads on all of them; the empty part shows the
+    /// taskbar through it, so it uses the taskbar's own text colour.
+    pub fn meter_label_colors(is_light: bool) -> (Color32, Color32) {
+        let on_fill = Color32::from_rgb(8, 8, 8);
+        let on_empty = if is_light {
+            Color32::from_rgb(20, 20, 20)
+        } else {
+            Color32::from_rgb(245, 245, 245)
+        };
+        (on_fill, on_empty)
+    }
+
+    /// Draws `text` centred on the battery shell. The part over the fill and the part over the
+    /// empty shell are clipped and coloured separately, so a digit straddling the fill edge
+    /// stays readable on both sides. Centring uses the glyphs' ink bounds (not the line box,
+    /// which has extra space above and below digits) and snaps to whole pixels.
+    fn paint_meter_label(
+        painter: &egui::Painter,
+        shell_rect: Rect,
+        padding: f32,
+        fill_w: f32,
+        text: &str,
+        is_light: bool,
+    ) {
+        let font = egui::FontId::proportional((shell_rect.height() * 0.74).clamp(8.0, 12.0));
+        let galley = painter.layout_no_wrap(text.to_string(), font, Color32::WHITE);
+
+        let ink = galley
+            .rows
+            .iter()
+            .flat_map(|row| row.glyphs.iter())
+            .filter(|g| g.uv_rect.size.x > 0.0 && g.uv_rect.size.y > 0.0)
+            .map(|g| Rect::from_min_size(g.pos + g.uv_rect.offset, g.uv_rect.size))
+            .reduce(|a, b| a.union(b))
+            .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, galley.size()));
+
+        let ppp = painter.pixels_per_point().max(0.5);
+        let raw = shell_rect.center() - ink.center().to_vec2();
+        let pos = Pos2::new((raw.x * ppp).round() / ppp, (raw.y * ppp).round() / ppp);
+
+        let (on_fill, on_empty) = Self::meter_label_colors(is_light);
+        let split_x = if fill_w > 0.5 {
+            shell_rect.min.x + padding + fill_w
+        } else {
+            shell_rect.min.x
+        };
+        let fill_part = Rect::from_min_max(shell_rect.min, Pos2::new(split_x, shell_rect.max.y));
+        let empty_part = Rect::from_min_max(Pos2::new(split_x, shell_rect.min.y), shell_rect.max);
+
+        if fill_part.width() > 0.0 {
+            painter
+                .with_clip_rect(fill_part)
+                .galley_with_override_text_color(pos, galley.clone(), on_fill);
+        }
+        if empty_part.width() > 0.0 {
+            painter
+                .with_clip_rect(empty_part)
+                .galley_with_override_text_color(pos, galley, on_empty);
         }
     }
 
@@ -292,5 +386,80 @@ impl DevicePainter {
             hole_r,
             Color32::from_rgba_premultiplied(18, 20, 24, 215),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn luminance(c: Color32) -> f64 {
+        let lin = |v: u8| {
+            let s = v as f64 / 255.0;
+            if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f64 {
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    /// Blends `fg` with `alpha` over an opaque `bg`.
+    fn over(fg: Color32, alpha: u8, bg: Color32) -> Color32 {
+        let a = alpha as f32 / 255.0;
+        let mix = |f: u8, b: u8| (f as f32 * a + b as f32 * (1.0 - a)).round() as u8;
+        Color32::from_rgb(mix(fg.r(), bg.r()), mix(fg.g(), bg.g()), mix(fg.b(), bg.b()))
+    }
+
+    #[test]
+    fn test_inside_label_meets_wcag_contrast_on_every_fill_and_empty_shell() {
+        // Every fill colour the meter can draw (charging light/dark, critical, low, >50%, <=50%)
+        let fills = [
+            Color32::from_rgb(2, 132, 199),
+            Color32::from_rgb(56, 189, 248),
+            Color32::from_rgb(239, 68, 68),
+            Color32::from_rgb(245, 158, 11),
+            Color32::from_rgb(34, 197, 94),
+            Color32::from_rgb(132, 204, 22),
+        ];
+        for is_light in [false, true] {
+            let (on_fill, on_empty) = DevicePainter::meter_label_colors(is_light);
+            for fill in fills {
+                let ratio = contrast(on_fill, fill);
+                assert!(ratio >= 4.5, "fill {fill:?}: contrast {ratio:.2} < 4.5");
+            }
+
+            // Empty shell: the meter's translucent background over a typical Windows 11 taskbar
+            let (taskbar, shell_bg, shell_alpha) = if is_light {
+                (Color32::from_rgb(238, 238, 238), Color32::BLACK, 18)
+            } else {
+                (Color32::from_rgb(32, 32, 32), Color32::BLACK, 100)
+            };
+            let empty = over(shell_bg, shell_alpha, taskbar);
+            let ratio = contrast(on_empty, empty);
+            assert!(ratio >= 4.5, "empty shell (light={is_light}): contrast {ratio:.2} < 4.5");
+        }
+    }
+
+    #[test]
+    fn test_meter_label_renders_centred_without_panicking() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for pct in [0u8, 7, 50, 99, 100] {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(30.0, 15.0), egui::Sense::hover());
+                    let label = pct.to_string();
+                    DevicePainter::paint_battery_meter_labeled(
+                        ui.painter(), rect, pct, pct == 50, 20, 10, 1.0, false, Some(&label),
+                    );
+                }
+            });
+        });
     }
 }

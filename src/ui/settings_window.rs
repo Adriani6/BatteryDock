@@ -715,6 +715,17 @@ impl SettingsWindow {
                         config.compact_mode = !show_pct;
                         config.save();
                     }
+                    ui.add_enabled_ui(config.show_percentage_text, |ui| {
+                        if ui
+                            .checkbox(
+                                &mut config.percentage_inside_battery,
+                                "Show the percentage inside the battery icon",
+                            )
+                            .changed()
+                        {
+                            config.save();
+                        }
+                    });
                 });
 
                 ui.add_space(8.0);

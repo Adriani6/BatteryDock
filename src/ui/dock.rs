@@ -48,6 +48,16 @@ impl DockOverlay {
         }
     }
 
+    /// Battery meter size: larger when the percentage is drawn inside it.
+    #[inline]
+    fn meter_size(percentage_inside: bool) -> Vec2 {
+        if percentage_inside {
+            Vec2::new(30.0, 15.0)
+        } else {
+            Vec2::new(23.0, 10.5)
+        }
+    }
+
     /// Computes the exact logical width of the dock pill matching `render()` pixel-for-pixel.
     pub fn required_width(devices: &[DeviceBattery], config: &AppConfig) -> f32 {
         Self::required_width_with_pct(devices, config, config.show_percentage_text)
@@ -73,13 +83,14 @@ impl DockOverlay {
                     // divider: space(4) + 1px line + space(6)
                     w += 11.0;
                 }
-                // device icon (16) + space(3) + battery meter (23)
-                w += 16.0 + 3.0 + 23.0;
+                let inside = show_pct && config.percentage_inside_battery;
+                // device icon (16) + space(3) + battery meter
+                w += 16.0 + 3.0 + Self::meter_size(inside).x;
                 if dev.is_charging {
                     // space(2) + crisp vector charging lightning bolt (10)
                     w += 2.0 + 10.0;
                 }
-                if show_pct {
+                if show_pct && !inside {
                     w += 3.0 + Self::percentage_label_width(dev.percentage);
                 }
             }
@@ -516,12 +527,19 @@ impl DockOverlay {
 
                                 ui.add_space(3.0);
 
+                                // Percentage text (hidden in compact mode or when space-constrained),
+                                // either inside the battery meter or beside it
+                                let show_pct = config.show_percentage_text
+                                    && compact_level == PillCompactLevel::Full;
+                                let pct_inside = show_pct && config.percentage_inside_battery;
+
                                 // Battery Meter
                                 let (meter_rect, _) = ui.allocate_exact_size(
-                                    Vec2::new(23.0, 10.5),
+                                    Self::meter_size(pct_inside),
                                     egui::Sense::hover(),
                                 );
-                                DevicePainter::paint_battery_meter_themed(
+                                let inside_label = dev.percentage.min(100).to_string();
+                                DevicePainter::paint_battery_meter_labeled(
                                     ui.painter(),
                                     meter_rect,
                                     dev.percentage,
@@ -530,6 +548,7 @@ impl DockOverlay {
                                     config.critical_battery_threshold,
                                     if dev.is_asleep { 0.5 } else { pulse_alpha },
                                     is_light,
+                                    pct_inside.then_some(inside_label.as_str()),
                                 );
 
                                 // Dedicated crisp charging badge when peripheral is charging
@@ -546,10 +565,7 @@ impl DockOverlay {
                                     );
                                 }
 
-                                // Percentage text (hidden in compact mode or when space-constrained)
-                                let show_pct = config.show_percentage_text
-                                    && compact_level == PillCompactLevel::Full;
-                                if show_pct {
+                                if show_pct && !pct_inside {
                                     ui.add_space(3.0);
                                     let text_color = if is_light {
                                         if dev.is_asleep {
@@ -1092,6 +1108,37 @@ mod tests {
 
         assert!(open_settings, "Clicking secondary dock must open settings");
         assert!(!dock.is_dragging(), "Secondary dock must never be in dragging state");
+    }
+
+    #[test]
+    fn test_percentage_inside_battery_width_and_render() {
+        let mut cfg = AppConfig::default();
+        cfg.show_percentage_text = true;
+        let devs = vec![sample_dev(100, false), sample_dev(42, true)];
+        let beside = DockOverlay::required_width(&devs, &cfg);
+
+        cfg.percentage_inside_battery = true;
+        let inside = DockOverlay::required_width(&devs, &cfg);
+        // Each device: larger meter (+7) and no separate label (-3 - label width)
+        let expected = beside + 2.0 * 7.0
+            - (3.0 + DockOverlay::percentage_label_width(100))
+            - (3.0 + DockOverlay::percentage_label_width(42));
+        assert!((inside - expected).abs() < 0.01, "inside={inside} expected={expected}");
+
+        // Hidden percentages ignore the inside setting
+        cfg.show_percentage_text = false;
+        let no_pct = DockOverlay::required_width(&devs, &cfg);
+        cfg.percentage_inside_battery = false;
+        assert_eq!(no_pct, DockOverlay::required_width(&devs, &cfg));
+
+        cfg.show_percentage_text = true;
+        cfg.percentage_inside_battery = true;
+        let ctx = egui::Context::default();
+        let mut dock = DockOverlay::new();
+        let mut open_settings = false;
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            dock.render(ctx, &mut cfg, &devs, 0, &mut open_settings, || {});
+        });
     }
 
     #[test]
