@@ -729,59 +729,80 @@ impl SettingsWindow {
                     );
                     ui.add_space(6.0);
 
-                    let current_mode = config.position_mode;
-                    ui.radio_value(
-                        &mut config.position_mode,
-                        DockPositionMode::TaskbarLeftOfTray,
-                        lang.placement_tray_clock(),
-                    );
-                    ui.radio_value(
-                        &mut config.position_mode,
-                        DockPositionMode::TaskbarRight,
-                        lang.placement_far_right(),
-                    );
-                    ui.radio_value(
-                        &mut config.position_mode,
-                        DockPositionMode::TaskbarLeft,
-                        lang.placement_left_side(),
-                    );
-                    ui.radio_value(
-                        &mut config.position_mode,
-                        DockPositionMode::Custom,
-                        lang.placement_custom(),
-                    );
-
-                    if config.position_mode != current_mode {
-                        config.save();
-                    }
-
-                    ui.add_space(6.0);
-                    if ui
-                        .checkbox(
-                            &mut config.show_on_all_monitors,
-                            lang.placement_all_monitors_checkbox(),
-                        )
-                        .changed()
+                    #[cfg(target_os = "macos")]
                     {
-                        config.save();
-                    }
-                    if ui
-                        .checkbox(
-                            &mut config.auto_compact_when_crowded,
-                            lang.auto_compact_overlap_checkbox(),
-                        )
-                        .changed()
-                    {
-                        config.save();
+                        if ui
+                            .checkbox(
+                                &mut config.show_floating_pill_macos,
+                                lang.macos_floating_pill_checkbox(),
+                            )
+                            .changed()
+                        {
+                            config.save();
+                        }
+                        ui.add_space(6.0);
                     }
 
-                    ui.add_space(4.0);
-                    if ui.button(lang.reset_position_button()).clicked() {
-                        config.position_mode = DockPositionMode::TaskbarLeftOfTray;
-                        config.custom_pos_x = 0.0;
-                        config.custom_pos_y = 0.0;
-                        config.save();
-                    }
+                    #[cfg(target_os = "macos")]
+                    let pill_controls_enabled = config.show_floating_pill_macos;
+                    #[cfg(not(target_os = "macos"))]
+                    let pill_controls_enabled = true;
+
+                    ui.add_enabled_ui(pill_controls_enabled, |ui| {
+                        let current_mode = config.position_mode;
+                        ui.radio_value(
+                            &mut config.position_mode,
+                            DockPositionMode::TaskbarLeftOfTray,
+                            lang.placement_tray_clock(),
+                        );
+                        ui.radio_value(
+                            &mut config.position_mode,
+                            DockPositionMode::TaskbarRight,
+                            lang.placement_far_right(),
+                        );
+                        ui.radio_value(
+                            &mut config.position_mode,
+                            DockPositionMode::TaskbarLeft,
+                            lang.placement_left_side(),
+                        );
+                        ui.radio_value(
+                            &mut config.position_mode,
+                            DockPositionMode::Custom,
+                            lang.placement_custom(),
+                        );
+
+                        if config.position_mode != current_mode {
+                            config.save();
+                        }
+
+                        ui.add_space(6.0);
+                        if ui
+                            .checkbox(
+                                &mut config.show_on_all_monitors,
+                                lang.placement_all_monitors_checkbox(),
+                            )
+                            .changed()
+                        {
+                            config.save();
+                        }
+                        if ui
+                            .checkbox(
+                                &mut config.auto_compact_when_crowded,
+                                lang.auto_compact_overlap_checkbox(),
+                            )
+                            .changed()
+                        {
+                            config.save();
+                        }
+
+                        ui.add_space(4.0);
+                        if ui.button(lang.reset_position_button()).clicked() {
+                            config.position_mode = DockPositionMode::TaskbarLeftOfTray;
+                            config.custom_pos_x = 0.0;
+                            config.custom_pos_y = 0.0;
+                            config.save();
+                        }
+                    });
                 });
 
                 ui.add_space(8.0);

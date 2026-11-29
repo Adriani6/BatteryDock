@@ -145,6 +145,8 @@ pub struct AppConfig {
     pub show_on_all_monitors: bool,
     #[serde(default = "default_true")]
     pub auto_compact_when_crowded: bool,
+    #[serde(default)]
+    pub show_floating_pill_macos: bool,
     pub auto_update: bool,
     pub language: Language,
     #[serde(default)]
@@ -191,6 +193,7 @@ impl Default for AppConfig {
             compact_mode: false,
             show_on_all_monitors: false,
             auto_compact_when_crowded: true,
+            show_floating_pill_macos: false,
             auto_update: true,
             language: Language::default(),
             game_overlay_enabled: false,
@@ -589,5 +592,18 @@ mod tests {
 
         let decoded: AppConfig = toml::from_str(&toml_str).expect("deserialize");
         assert!(!decoded.auto_compact_when_crowded);
+    }
+
+    #[test]
+    fn test_show_floating_pill_macos_defaults_and_roundtrip() {
+        let mut cfg = AppConfig::default();
+        assert!(!cfg.show_floating_pill_macos);
+
+        cfg.show_floating_pill_macos = true;
+        let toml_str = toml::to_string(&cfg).expect("serialize");
+        assert!(toml_str.contains("show_floating_pill_macos = true"));
+
+        let decoded: AppConfig = toml::from_str(&toml_str).expect("deserialize");
+        assert!(decoded.show_floating_pill_macos);
     }
 }

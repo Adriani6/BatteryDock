@@ -50,6 +50,7 @@ struct DockLayoutParams {
     game_overlay_always_on: bool,
     game_overlay_hotkey_enabled: bool,
     game_overlay_hotkey: OverlayHotkey,
+    show_floating_pill_macos: bool,
 }
 
 struct DockSyncState {
@@ -162,6 +163,7 @@ fn refresh_layout_from_disk_and_engine(
         layout.game_overlay_always_on = cfg.game_overlay_always_on;
         layout.game_overlay_hotkey_enabled = cfg.game_overlay_hotkey_enabled;
         layout.game_overlay_hotkey = cfg.game_overlay_hotkey;
+        layout.show_floating_pill_macos = cfg.show_floating_pill_macos;
         return layout.clone();
     }
     sync.layout.lock().unwrap().clone()
@@ -264,8 +266,8 @@ fn sync_dock_window_once(
     #[cfg(target_os = "macos")]
     {
         // On macOS, BatteryDock lives natively in the Menu Bar by default;
-        // only show the floating pill window in Custom mode or Game Overlay HUD mode.
-        if !is_game_hud && params.mode != DockPositionMode::Custom {
+        // only show the floating pill window when explicitly enabled in Settings or in Game Overlay HUD mode.
+        if !is_game_hud && !params.show_floating_pill_macos {
             should_be_visible = false;
         }
         if let Some(eng) = engine {
@@ -385,6 +387,7 @@ impl BatteryDockApp {
                 game_overlay_always_on: config.game_overlay_always_on,
                 game_overlay_hotkey_enabled: config.game_overlay_hotkey_enabled,
                 game_overlay_hotkey: config.game_overlay_hotkey,
+                show_floating_pill_macos: config.show_floating_pill_macos,
             }),
         });
 
@@ -537,6 +540,7 @@ impl BatteryDockApp {
         layout.game_overlay_always_on = self.config.game_overlay_always_on;
         layout.game_overlay_hotkey_enabled = self.config.game_overlay_hotkey_enabled;
         layout.game_overlay_hotkey = self.config.game_overlay_hotkey;
+        layout.show_floating_pill_macos = self.config.show_floating_pill_macos;
     }
 }
 
@@ -616,11 +620,12 @@ impl eframe::App for BatteryDockApp {
         let in_game_hud = self.sync.is_game_overlay_active.load(Ordering::Acquire);
         #[cfg(target_os = "macos")]
         {
-            let show_floating =
-                in_game_hud || self.config.position_mode == DockPositionMode::Custom;
+            let show_floating = in_game_hud || self.config.show_floating_pill_macos;
             if !show_floating {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                 set_window_visible_noactivate(self.our_hwnd, false);
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             }
         }
         let want_passthrough = in_game_hud && self.config.game_overlay_click_through;
@@ -642,7 +647,13 @@ impl eframe::App for BatteryDockApp {
         );
 
         // 5b. Render secondary dock overlays on all other active monitors if enabled
-        if self.config.show_on_all_monitors {
+        #[cfg(target_os = "macos")]
+        let show_secondary_docks =
+            self.config.show_on_all_monitors && self.config.show_floating_pill_macos;
+        #[cfg(not(target_os = "macos"))]
+        let show_secondary_docks = self.config.show_on_all_monitors;
+
+        if show_secondary_docks {
             let all_monitors = TaskbarGeometry::detect_all();
             for mon in all_monitors.into_iter().filter(|m| !m.is_primary) {
                 let mon_id = mon.monitor_id;
@@ -804,7 +815,7 @@ fn main() -> eframe::Result<()> {
     };
 
     #[cfg(target_os = "macos")]
-    let start_visible = initial_config.position_mode == DockPositionMode::Custom;
+    let start_visible = initial_config.show_floating_pill_macos;
     #[cfg(not(target_os = "macos"))]
     let start_visible = true;
 
