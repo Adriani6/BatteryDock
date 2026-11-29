@@ -173,6 +173,52 @@ pub struct AppConfig {
     pub device_order: Vec<String>,
     #[serde(default)]
     pub device_configs: std::collections::HashMap<String, DeviceAlertConfig>,
+    /// Draw icons straight on the taskbar, without the pill background and border.
+    #[serde(default = "default_true")]
+    pub native_look: bool,
+    /// Monitors (by system name, e.g. `\\.\DISPLAY2`) where no dock is shown.
+    #[serde(default)]
+    pub disabled_monitors: Vec<String>,
+    /// Gap in logical px from the right edge of secondary taskbars, where Windows 11's
+    /// clock can't be measured. 0 = automatic.
+    #[serde(default)]
+    pub secondary_clock_gap: f32,
+    /// Separate power button next to the battery dock.
+    #[serde(default = "default_true")]
+    pub power_button_enabled: bool,
+    /// Custom physical position of the power button after dragging (None = next to the dock).
+    #[serde(default)]
+    pub power_button_pos: Option<(f32, f32)>,
+    /// Windows installs found in the boot configuration (Settings > Partitions scan).
+    #[serde(default)]
+    pub boot_entries: Vec<BootEntryConfig>,
+    /// The boot entry this Windows was started from, found by the same scan.
+    #[serde(default)]
+    pub current_boot_guid: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootEntryConfig {
+    /// Boot entry ID, e.g. `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`.
+    pub guid: String,
+    /// Description from the boot configuration (e.g. "Windows 11").
+    pub description: String,
+    /// User-chosen name shown in the power menu.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Left out of the power menu.
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+impl BootEntryConfig {
+    pub fn display_name(&self) -> &str {
+        self.name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .unwrap_or(&self.description)
+    }
 }
 
 impl Default for AppConfig {
@@ -208,6 +254,13 @@ impl Default for AppConfig {
             theme_mode: ThemeMode::default(),
             device_order: Vec::new(),
             device_configs: std::collections::HashMap::new(),
+            native_look: true,
+            disabled_monitors: Vec::new(),
+            secondary_clock_gap: 0.0,
+            power_button_enabled: true,
+            power_button_pos: None,
+            boot_entries: Vec::new(),
+            current_boot_guid: None,
         }
     }
 }
@@ -305,6 +358,25 @@ impl AppConfig {
             }
         }
         fallback_name
+    }
+
+    /// Boot entries offered in the power menu: every shown entry except the current Windows.
+    pub fn reboot_targets(&self) -> Vec<&BootEntryConfig> {
+        self.boot_entries
+            .iter()
+            .filter(|e| !e.hidden && Some(&e.guid) != self.current_boot_guid.as_ref())
+            .collect()
+    }
+
+    pub fn is_monitor_enabled(&self, monitor_name: &str) -> bool {
+        !self.disabled_monitors.iter().any(|m| m == monitor_name)
+    }
+
+    pub fn set_monitor_enabled(&mut self, monitor_name: &str, enabled: bool) {
+        self.disabled_monitors.retain(|m| m != monitor_name);
+        if !enabled {
+            self.disabled_monitors.push(monitor_name.to_string());
+        }
     }
 
     pub fn is_effective_light_theme(&self) -> bool {

@@ -807,6 +807,192 @@ impl SettingsWindow {
 
                 ui.add_space(8.0);
 
+                // Look and per-monitor docks
+                card_frame.show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(egui::RichText::new("Look and monitors").strong().size(13.0));
+                    ui.add_space(6.0);
+                    if ui
+                        .checkbox(
+                            &mut config.native_look,
+                            "Native look (icons straight on the taskbar, no pill background)",
+                        )
+                        .changed()
+                    {
+                        config.save();
+                    }
+
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "Show a dock on these monitors (with \"show on all monitors\" on for the others):",
+                        )
+                        .size(11.0)
+                        .weak(),
+                    );
+                    for (name, is_primary, size) in crate::ui::taskbar::list_monitors() {
+                        let mut on = config.is_monitor_enabled(&name);
+                        let label = format!(
+                            "{} {}{}",
+                            name.trim_start_matches("\\\\.\\"),
+                            size,
+                            if is_primary { " (main)" } else { "" }
+                        );
+                        if ui.checkbox(&mut on, label).changed() {
+                            config.set_monitor_enabled(&name, on);
+                            config.save();
+                        }
+                    }
+
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Secondary taskbar clock gap (0 = automatic):");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut config.secondary_clock_gap)
+                                    .range(0.0..=400.0)
+                                    .suffix(" px"),
+                            )
+                            .changed()
+                        {
+                            config.save();
+                        }
+                    });
+                });
+
+                ui.add_space(8.0);
+
+                // Power button and Reboot to Work
+                card_frame.show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(egui::RichText::new("Power button").strong().size(13.0));
+                    ui.add_space(6.0);
+                    if ui
+                        .checkbox(
+                            &mut config.power_button_enabled,
+                            "Show a power button next to the battery dock",
+                        )
+                        .changed()
+                    {
+                        config.save();
+                    }
+                    if config.power_button_pos.is_some()
+                        && ui.button("Put the power button back next to the dock").clicked()
+                    {
+                        config.power_button_pos = None;
+                        config.save();
+                    }
+
+                });
+
+                ui.add_space(8.0);
+
+                // Windows partitions offered as "Reboot to <name>" in the power menu
+                card_frame.show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(egui::RichText::new("Partitions").strong().size(13.0));
+                    ui.add_space(3.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "The power menu offers \"Reboot to <name>\" for every Windows install except the \
+                             current one. It restarts straight into it, with no boot menu, once; later restarts \
+                             use your normal default. Scanning asks for admin permission once per Windows install. \
+                             If BitLocker is on, keep your recovery key at hand for the first try.",
+                        )
+                        .size(11.0)
+                        .weak(),
+                    );
+                    ui.add_space(6.0);
+
+                    // Pick up a finished scan and save it, keeping names the user typed
+                    let scanned = crate::ui::power::SETUP_STATE.lock().unwrap().scanned.take();
+                    if let Some((entries, current)) = scanned {
+                        config.boot_entries =
+                            crate::ui::power::merge_scanned_entries(&config.boot_entries, &entries);
+                        config.current_boot_guid = current;
+                        config.save();
+                        crate::ui::power::SETUP_STATE.lock().unwrap().ready.clear();
+                    }
+
+                    let state = crate::ui::power::SETUP_STATE.lock().unwrap().clone();
+                    if !state.busy && state.ready.len() != config.boot_entries.len() {
+                        let guids: Vec<String> =
+                            config.boot_entries.iter().map(|e| e.guid.clone()).collect();
+                        crate::ui::power::SETUP_STATE.lock().unwrap().ready =
+                            guids.iter().map(|g| (g.clone(), false)).collect();
+                        crate::ui::power::refresh_ready(guids);
+                    }
+
+                    let current = config.current_boot_guid.clone();
+                    let mut changed = false;
+                    egui::Grid::new("boot_entries_grid")
+                        .num_columns(3)
+                        .spacing([10.0, 6.0])
+                        .show(ui, |ui| {
+                            for entry in config.boot_entries.iter_mut() {
+                                let is_current = current.as_deref() == Some(entry.guid.as_str());
+                                let mut name = entry.name.clone().unwrap_or_default();
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(&mut name)
+                                        .hint_text(entry.description.as_str())
+                                        .desired_width(170.0),
+                                );
+                                if resp.changed() {
+                                    let trimmed = name.trim();
+                                    entry.name = (!trimmed.is_empty()).then(|| trimmed.to_string());
+                                    changed = true;
+                                }
+
+                                if is_current {
+                                    ui.label(egui::RichText::new("(Current)").strong());
+                                } else {
+                                    let mut shown = !entry.hidden;
+                                    if ui.checkbox(&mut shown, "In menu").changed() {
+                                        entry.hidden = !shown;
+                                        changed = true;
+                                    }
+                                }
+
+                                let status = if is_current {
+                                    "this Windows".to_string()
+                                } else if state.ready.iter().any(|(g, ok)| g == &entry.guid && *ok) {
+                                    "ready".to_string()
+                                } else {
+                                    "not set up here, scan again".to_string()
+                                };
+                                ui.label(
+                                    egui::RichText::new(format!("{status} · {}", entry.description))
+                                        .size(11.0)
+                                        .weak(),
+                                );
+                                ui.end_row();
+                            }
+                        });
+                    if changed {
+                        config.save();
+                    }
+
+                    ui.add_space(6.0);
+                    ui.add_enabled_ui(!state.busy, |ui| {
+                        let label = if config.boot_entries.is_empty() {
+                            "Scan and set up partitions (asks for admin)"
+                        } else {
+                            "Scan again and set up (asks for admin)"
+                        };
+                        if ui.button(label).clicked() {
+                            crate::ui::power::start_scan_and_setup();
+                        }
+                    });
+                    if !state.status.is_empty() {
+                        ui.label(egui::RichText::new(&state.status).size(11.0));
+                    }
+                    if state.busy || state.scanned.is_some() {
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+                    }
+                });
+
+                ui.add_space(8.0);
+
                 // Gaming & Fullscreen HUD Overlay
                 card_frame.show(ui, |ui| {
                     ui.set_min_width(ui.available_width());

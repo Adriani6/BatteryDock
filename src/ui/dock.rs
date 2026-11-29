@@ -19,6 +19,8 @@ pub struct DockOverlay {
     start_time: Instant,
     drag_anchor: Option<(i32, i32, i32, i32)>,
     is_actively_dragging: bool,
+    /// Draw the pill background even with `native_look` (game HUD overlay: no taskbar behind it).
+    pub force_background: bool,
 }
 
 impl DockOverlay {
@@ -27,6 +29,7 @@ impl DockOverlay {
             start_time: Instant::now(),
             drag_anchor: None,
             is_actively_dragging: false,
+            force_background: false,
         }
     }
 
@@ -289,14 +292,30 @@ impl DockOverlay {
                     )
                 };
 
-                ui.painter()
-                    .rect_filled(avail_rect, CornerRadius::same(14), bg_color);
-                ui.painter().rect_stroke(
-                    avail_rect,
-                    CornerRadius::same(14),
-                    border_stroke,
-                    StrokeKind::Inside,
-                );
+                if config.native_look && !self.force_background {
+                    // Native look: icons sit straight on the taskbar. A near-invisible fill keeps
+                    // the whole area clickable; hovering shows the taskbar's own highlight.
+                    let hovered = ui.rect_contains_pointer(avail_rect);
+                    let fill = match (hovered, is_light) {
+                        (true, true) => Color32::from_black_alpha(14),
+                        (true, false) => Color32::from_white_alpha(18),
+                        (false, _) => Color32::from_black_alpha(1),
+                    };
+                    ui.painter()
+                        .rect_filled(avail_rect.shrink(1.0), CornerRadius::same(5), fill);
+                    if hovered {
+                        ctx.request_repaint_after(Duration::from_millis(100));
+                    }
+                } else {
+                    ui.painter()
+                        .rect_filled(avail_rect, CornerRadius::same(14), bg_color);
+                    ui.painter().rect_stroke(
+                        avail_rect,
+                        CornerRadius::same(14),
+                        border_stroke,
+                        StrokeKind::Inside,
+                    );
+                }
 
                 // Base click/drag area across pill (children added after still receive hover/clicks)
                 let dock_response = ui.interact(
@@ -586,6 +605,7 @@ impl DockOverlay {
                                 config.position_mode = DockPositionMode::TaskbarLeftOfTray;
                                 config.custom_pos_x = 0.0;
                                 config.custom_pos_y = 0.0;
+                                config.power_button_pos = None;
                                 config.save();
                             }
                             DockContextMenuAction::Restart => crate::restart_app(),

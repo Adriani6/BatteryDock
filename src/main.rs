@@ -2,6 +2,7 @@
 
 mod battery;
 pub mod config;
+pub mod diag;
 pub mod i18n;
 mod notifications;
 pub mod platform;
@@ -51,6 +52,7 @@ struct DockLayoutParams {
     game_overlay_hotkey_enabled: bool,
     game_overlay_hotkey: OverlayHotkey,
     show_floating_pill_macos: bool,
+    disabled_monitors: Vec<String>,
 }
 
 struct DockSyncState {
@@ -69,6 +71,7 @@ struct BatteryDockApp {
     engine: BatteryEngine,
     dock: DockOverlay,
     secondary_dock: DockOverlay,
+    power_button: ui::power::PowerButton,
     devices: Vec<DeviceBattery>,
     open_settings: bool,
     reset_pos_flag: Arc<AtomicBool>,
@@ -164,6 +167,7 @@ fn refresh_layout_from_disk_and_engine(
         layout.game_overlay_hotkey_enabled = cfg.game_overlay_hotkey_enabled;
         layout.game_overlay_hotkey = cfg.game_overlay_hotkey;
         layout.show_floating_pill_macos = cfg.show_floating_pill_macos;
+        layout.disabled_monitors = cfg.disabled_monitors.clone();
         return layout.clone();
     }
     sync.layout.lock().unwrap().clone()
@@ -256,7 +260,10 @@ fn sync_dock_window_once(
             );
             (hud_rect, hw, hh, true, true)
         } else {
-            (target_rect, phys_w, phys_h, false, taskbar_visible)
+            let monitor_enabled = !p
+                .disabled_monitors
+                .contains(&ui::taskbar::monitor_name_for_rect(target_rect));
+            (target_rect, phys_w, phys_h, false, taskbar_visible && monitor_enabled)
         }
     };
 
@@ -391,6 +398,7 @@ impl BatteryDockApp {
                 game_overlay_hotkey_enabled: config.game_overlay_hotkey_enabled,
                 game_overlay_hotkey: config.game_overlay_hotkey,
                 show_floating_pill_macos: config.show_floating_pill_macos,
+                disabled_monitors: config.disabled_monitors.clone(),
             }),
         });
 
@@ -514,6 +522,7 @@ impl BatteryDockApp {
             engine,
             dock: DockOverlay::new(),
             secondary_dock: DockOverlay::new(),
+            power_button: ui::power::PowerButton::new(),
             devices: initial_devices,
             open_settings: false,
             reset_pos_flag,
@@ -525,6 +534,121 @@ impl BatteryDockApp {
             last_language: initial_lang,
             last_mouse_passthrough: false,
             last_config_reload: Instant::now(),
+        }
+    }
+
+    /// Shows one power button window per visible dock: the primary one can be dragged to its
+    /// own position, secondary ones sit just left of their monitor's dock.
+    #[cfg(windows)]
+    fn render_power_buttons(
+        &mut self,
+        ctx: &egui::Context,
+        in_game_hud: bool,
+        secondary_targets: &[(usize, RECT, bool, f32)],
+    ) {
+        use ui::power::{PowerButtonEvent, POWER_BUTTON_LOGICAL_W, POWER_WINDOW_TITLE};
+
+        let Some(dock_rect) = ui::taskbar::get_window_physical_rect(self.our_hwnd) else {
+            return;
+        };
+        let primary_visible = !in_game_hud && is_window_visible_win32(self.our_hwnd);
+        let scale = TaskbarGeometry::dpi_scale_for_rect(dock_rect).max(0.75);
+
+        let mut targets: Vec<(String, RECT, bool, f32, bool)> = Vec::new();
+        {
+            let w = (POWER_BUTTON_LOGICAL_W * scale).round() as i32;
+            let h = (dock_rect.bottom - dock_rect.top).max(20);
+            let (x, y) = match self.config.power_button_pos {
+                Some((px, py))
+                    if TaskbarGeometry::is_custom_rect_on_any_monitor(px, py, w as f32, h as f32) =>
+                {
+                    (px.round() as i32, py.round() as i32)
+                }
+                _ => (dock_rect.left - w - (2.0 * scale).round() as i32, dock_rect.top),
+            };
+            targets.push((
+                POWER_WINDOW_TITLE.to_string(),
+                RECT { left: x, top: y, right: x + w, bottom: y + h },
+                primary_visible,
+                scale,
+                true,
+            ));
+        }
+        for &(mon_id, dock_r, visible, s) in secondary_targets {
+            let w = (POWER_BUTTON_LOGICAL_W * s).round() as i32;
+            let x = dock_r.left - w - (2.0 * s).round() as i32;
+            targets.push((
+                format!("{POWER_WINDOW_TITLE}-{mon_id}"),
+                RECT { left: x, top: dock_r.top, right: x + w, bottom: dock_r.bottom },
+                visible && !in_game_hud,
+                s,
+                false,
+            ));
+        }
+
+        for (title, rect, visible, s, is_primary) in targets {
+            let logical_h = ((rect.bottom - rect.top) as f32 / s).max(16.0);
+            let vp_id = egui::ViewportId::from_hash_of(("battery_dock_power", title.as_str()));
+            let builder = egui::ViewportBuilder::default()
+                .with_title(title.clone())
+                .with_decorations(false)
+                .with_transparent(true)
+                .with_always_on_top()
+                .with_resizable(false)
+                .with_inner_size([POWER_BUTTON_LOGICAL_W, logical_h])
+                .with_position([rect.left as f32 / s, rect.top as f32 / s])
+                .with_taskbar(false)
+                .with_active(false)
+                .with_visible(visible);
+
+            let config = &mut self.config;
+            let button = &mut self.power_button;
+            ctx.show_viewport_immediate(vp_id, builder, |ctx, _class| {
+                let hwnd = unsafe {
+                    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+                    FindWindowW(None, PCWSTR(wide.as_ptr()))
+                        .ok()
+                        .filter(|h| !h.0.is_null() && IsWindow(*h).as_bool())
+                        .map(|h| h.0 as isize)
+                };
+                let Some(hwnd) = hwnd else {
+                    return;
+                };
+                let dragging = is_primary && button.is_dragging();
+                apply_overlay_ex_style(hwnd);
+                make_window_transparent(hwnd);
+                set_window_visible_noactivate(hwnd, visible || dragging);
+                if visible && !dragging {
+                    set_window_physical_rect(
+                        hwnd,
+                        rect.left,
+                        rect.top,
+                        rect.right - rect.left,
+                        rect.bottom - rect.top,
+                    );
+                    ensure_window_above_monitor_taskbar(hwnd, rect);
+                }
+
+                let mut temp_button = ui::power::PowerButton::new();
+                let btn = if is_primary { &mut *button } else { &mut temp_button };
+                match btn.render(ctx, config, if is_primary { Some(hwnd) } else { None }) {
+                    PowerButtonEvent::OpenMenu => {
+                        let targets: Vec<(String, String)> = config
+                            .reboot_targets()
+                            .into_iter()
+                            .map(|e| (e.guid.clone(), e.display_name().to_string()))
+                            .collect();
+                        if let Some(action) = ui::power::show_power_menu(hwnd, &targets) {
+                            std::thread::spawn(move || ui::power::execute_power_action(action));
+                        }
+                    }
+                    PowerButtonEvent::Moved(x, y) => {
+                        config.power_button_pos = Some((x as f32, y as f32));
+                        config.save();
+                    }
+                    PowerButtonEvent::None => {}
+                }
+            });
         }
     }
 
@@ -544,6 +668,7 @@ impl BatteryDockApp {
         layout.game_overlay_hotkey_enabled = self.config.game_overlay_hotkey_enabled;
         layout.game_overlay_hotkey = self.config.game_overlay_hotkey;
         layout.show_floating_pill_macos = self.config.show_floating_pill_macos;
+        layout.disabled_monitors = self.config.disabled_monitors.clone();
     }
 }
 
@@ -586,6 +711,23 @@ impl eframe::App for BatteryDockApp {
             latest_devices = Some(updated_devices);
         }
         if let Some(updated_devices) = latest_devices {
+            if diag::enabled() {
+                let summary = updated_devices
+                    .iter()
+                    .map(|d| {
+                        format!(
+                            "{} [{}] {}%{}{}",
+                            d.name,
+                            d.id,
+                            d.percentage,
+                            if d.is_charging { " charging" } else { "" },
+                            if d.is_asleep { " stale/asleep" } else { "" }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                diag::log_decision("devices", &format!("{} shown: {summary}", updated_devices.len()));
+            }
             self.devices = updated_devices;
             ctx.request_repaint();
         }
@@ -637,7 +779,8 @@ impl eframe::App for BatteryDockApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(want_passthrough));
         }
 
-        // 5. Render main dock overlay
+        // 5. Render main dock overlay (keeps its background in HUD mode: no taskbar behind it)
+        self.dock.force_background = in_game_hud;
         let engine_ref = self.engine.clone();
         self.dock.render_with_max_width(
             ctx,
@@ -656,9 +799,27 @@ impl eframe::App for BatteryDockApp {
         #[cfg(not(target_os = "macos"))]
         let show_secondary_docks = self.config.show_on_all_monitors;
 
+        let mut secondary_targets: Vec<(usize, RECT, bool, f32)> = Vec::new();
         if show_secondary_docks {
             let all_monitors = TaskbarGeometry::detect_all();
-            for mon in all_monitors.into_iter().filter(|m| !m.is_primary) {
+            for mut mon in all_monitors.into_iter().filter(|m| !m.is_primary) {
+                if !self
+                    .config
+                    .is_monitor_enabled(&ui::taskbar::monitor_name_for_rect(mon.monitor_rect))
+                {
+                    continue;
+                }
+                // Windows 11 draws the secondary clock where it can't be measured: optional fixed gap
+                if self.config.secondary_clock_gap > 0.0 {
+                    let tb = mon.geometry.taskbar_rect;
+                    let gap = (self.config.secondary_clock_gap * mon.geometry.dpi_scale).round() as i32;
+                    mon.geometry.tray_rect = Some(RECT {
+                        left: tb.right - gap,
+                        top: tb.top,
+                        right: tb.right,
+                        bottom: tb.bottom,
+                    });
+                }
                 let mon_id = mon.monitor_id;
                 let vp_id = egui::ViewportId::from_hash_of(("battery_dock_secondary", mon_id));
                 let win_title = format!("BatteryDock-Secondary-{}", mon_id);
@@ -701,6 +862,8 @@ impl eframe::App for BatteryDockApp {
                     target_rect,
                     std::process::id(),
                 );
+
+                secondary_targets.push((mon_id, target_rect, should_be_visible, scale));
 
                 let start_x_logical = target_x / scale;
                 let start_y_logical = center_y / scale;
@@ -764,6 +927,14 @@ impl eframe::App for BatteryDockApp {
             }
         }
 
+        // 5c. Power buttons next to the primary and secondary docks
+        #[cfg(windows)]
+        if self.config.power_button_enabled {
+            self.render_power_buttons(ctx, in_game_hud, &secondary_targets);
+        }
+        #[cfg(not(windows))]
+        let _ = &secondary_targets;
+
         // Sync layout BEFORE clearing is_dragging so sync_watcher never snaps back for 1 tick
         self.sync_layout_params(self.last_dock_width);
         self.sync
@@ -788,8 +959,32 @@ fn main() -> eframe::Result<()> {
     }
 
     let args: Vec<String> = std::env::args().collect();
+    let arg_after = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .unwrap_or_default()
+    };
+
+    // Elevated one-shot helpers started by Settings > Power button (Reboot to Work setup)
+    #[cfg(windows)]
+    {
+        if args.iter().any(|a| a == "--setup-boot-targets") {
+            std::process::exit(ui::power::helper_setup_boot_targets(&arg_after(
+                "--setup-boot-targets",
+            )));
+        }
+    }
+    let _ = &arg_after;
+
     if args.iter().any(|a| a == "--settings" || a == "-s") {
         return ui::settings_window::run_standalone_settings();
+    }
+
+    if args.iter().any(|a| a == "--diagnose") {
+        diag::enable();
+        std::thread::spawn(battery::diagnostics::log_startup_probe);
     }
 
     let (acquired, _instance_guard) =
