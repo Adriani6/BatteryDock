@@ -1223,6 +1223,45 @@ impl TaskbarGeometry {
                     (hmon, primary_tb, true)
                 }
             };
+            Self::should_dock_be_visible_for_target(
+                target_monitor,
+                tb_hwnd,
+                require_taskbar_window,
+                true,
+                dock_phys_rect,
+                our_pid,
+            )
+        }
+    }
+
+    /// Checks whether a secondary monitor's taskbar and dock pill are visible and unobstructed.
+    /// Unlike `should_dock_be_visible`, this checks the monitor containing `dock_phys_rect`
+    /// rather than the primary monitor's `Shell_TrayWnd` or global D3D fullscreen state.
+    #[cfg(windows)]
+    pub fn should_secondary_dock_be_visible(dock_phys_rect: RECT, our_pid: u32) -> bool {
+        unsafe {
+            let hmon = MonitorFromRect(&dock_phys_rect, MONITOR_DEFAULTTONEAREST);
+            let tb = find_secondary_taskbar_for_monitor(hmon);
+            Self::should_dock_be_visible_for_target(
+                hmon,
+                tb,
+                true,
+                false,
+                dock_phys_rect,
+                our_pid,
+            )
+        }
+    }
+
+    #[cfg(windows)]
+    unsafe fn should_dock_be_visible_for_target(
+        target_monitor: HMONITOR,
+        tb_hwnd: HWND,
+        require_taskbar_window: bool,
+        check_global_d3d_fullscreen: bool,
+        dock_phys_rect: RECT,
+        our_pid: u32,
+    ) -> bool {
 
             let (monitor_rect, _) = get_monitor_rect_and_scale(target_monitor);
 
@@ -1286,7 +1325,7 @@ impl TaskbarGeometry {
                 }
             }
 
-            if !is_fullscreen_app_active {
+            if check_global_d3d_fullscreen && !is_fullscreen_app_active {
                 if let Ok(state) = SHQueryUserNotificationState() {
                     if state == QUNS_RUNNING_D3D_FULL_SCREEN {
                         is_fullscreen_app_active = true;
@@ -1448,7 +1487,6 @@ impl TaskbarGeometry {
             };
 
             evaluate_dock_should_be_visible(&input)
-        }
     }
 
     #[cfg(not(windows))]
@@ -1457,6 +1495,11 @@ impl TaskbarGeometry {
         _dock_phys_rect: RECT,
         _our_pid: u32,
     ) -> bool {
+        true
+    }
+
+    #[cfg(not(windows))]
+    pub fn should_secondary_dock_be_visible(_dock_phys_rect: RECT, _our_pid: u32) -> bool {
         true
     }
 

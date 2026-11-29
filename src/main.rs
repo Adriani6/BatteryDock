@@ -683,8 +683,7 @@ impl eframe::App for BatteryDockApp {
                     bottom: (center_y + phys_h as f32).round() as i32,
                 };
 
-                let should_be_visible = TaskbarGeometry::should_dock_be_visible(
-                    DockPositionMode::TaskbarLeftOfTray,
+                let should_be_visible = TaskbarGeometry::should_secondary_dock_be_visible(
                     target_rect,
                     std::process::id(),
                 );
@@ -722,6 +721,7 @@ impl eframe::App for BatteryDockApp {
                             let sec_hwnd_val = sec_hwnd.0 as isize;
                             apply_overlay_ex_style(sec_hwnd_val);
                             make_window_transparent(sec_hwnd_val);
+                            set_window_visible_noactivate(sec_hwnd_val, should_be_visible);
                             if should_be_visible {
                                 set_window_physical_rect(
                                     sec_hwnd_val,
