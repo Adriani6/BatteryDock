@@ -377,7 +377,7 @@ fn query_hidpp_feature_index(
     device.write(&req).ok()?;
     let mut resp = [0u8; 20];
     for _ in 0..5 {
-        let Ok(n) = device.read_timeout(&mut resp, 40) else {
+        let Ok(n) = device.read_timeout(&mut resp, 80) else {
             break;
         };
         if n < 7 || resp[0] != 0x11 || resp[1] != dev_idx {
@@ -410,7 +410,7 @@ fn query_hidpp_battery_feature(
     device.write(&req).ok()?;
     let mut resp = [0u8; 20];
     for _ in 0..5 {
-        let Ok(n) = device.read_timeout(&mut resp, 40) else {
+        let Ok(n) = device.read_timeout(&mut resp, 80) else {
             break;
         };
         if n < 7 || resp[0] != 0x11 || resp[1] != dev_idx {
@@ -448,7 +448,7 @@ fn query_hidpp_voltage_feature(
     device.write(&req).ok()?;
     let mut resp = [0u8; 20];
     for _ in 0..5 {
-        let Ok(n) = device.read_timeout(&mut resp, 40) else {
+        let Ok(n) = device.read_timeout(&mut resp, 80) else {
             break;
         };
         if n < 7 || resp[0] != 0x11 || resp[1] != dev_idx {
@@ -488,7 +488,7 @@ fn query_hidpp_adc_1f20_feature(
     device.write(&req).ok()?;
     let mut resp = [0u8; 20];
     for _ in 0..5 {
-        let Ok(n) = device.read_timeout(&mut resp, 40) else {
+        let Ok(n) = device.read_timeout(&mut resp, 80) else {
             break;
         };
         if n < 7 || resp[0] != 0x11 || resp[1] != dev_idx {

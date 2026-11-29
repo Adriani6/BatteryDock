@@ -68,14 +68,18 @@ impl BatteryEngine {
             };
             let mut last_cfg = AppConfig::try_load().unwrap_or_default();
             let mut current_interval = poll_interval;
+            let mut device_cache: std::collections::HashMap<String, (DeviceBattery, u8)> =
+                std::collections::HashMap::new();
 
             let poll_and_dispatch =
                 |notify_mgr: &mut NotificationManager,
                  intel: &mut BatteryIntelligence,
                  hist: &mut BatteryHistoryStore,
                  cfg_cache: &mut AppConfig,
-                 interval_out: &mut Duration| {
+                 interval_out: &mut Duration,
+                 cache: &mut std::collections::HashMap<String, (DeviceBattery, u8)>| {
                     let mut devices = Self::collect_all(&collectors);
+                    Self::apply_disconnect_debounce(&mut devices, cache);
 
                     if let Some(fresh_cfg) = AppConfig::try_load() {
                         *interval_out =
@@ -112,6 +116,7 @@ impl BatteryEngine {
                 &mut history_store,
                 &mut last_cfg,
                 &mut current_interval,
+                &mut device_cache,
             );
 
             while running_clone.load(Ordering::Relaxed) {
@@ -125,6 +130,7 @@ impl BatteryEngine {
                             &mut history_store,
                             &mut last_cfg,
                             &mut current_interval,
+                            &mut device_cache,
                         );
                     }
                     default(wait_dur) => {
@@ -134,6 +140,7 @@ impl BatteryEngine {
                             &mut history_store,
                             &mut last_cfg,
                             &mut current_interval,
+                            &mut device_cache,
                         );
                     }
                 }
@@ -145,6 +152,36 @@ impl BatteryEngine {
             refresh_sender,
             latest_devices,
             _is_running: is_running,
+        }
+    }
+
+    /// Keeps a recently-seen device visible for up to 3 consecutive missed polls
+    /// so transient HID++/Bluetooth read timeouts do not cause UI flickering.
+    fn apply_disconnect_debounce(
+        devices: &mut Vec<DeviceBattery>,
+        cache: &mut std::collections::HashMap<String, (DeviceBattery, u8)>,
+    ) {
+        const MAX_CONSECUTIVE_MISSES: u8 = 3;
+        let present_ids: std::collections::HashSet<String> =
+            devices.iter().map(|d| d.id.clone()).collect();
+
+        for dev in devices.iter() {
+            cache.insert(dev.id.clone(), (dev.clone(), 0));
+        }
+
+        let mut expired = Vec::new();
+        for (id, (cached_dev, misses)) in cache.iter_mut() {
+            if !present_ids.contains(id) {
+                *misses = misses.saturating_add(1);
+                if *misses <= MAX_CONSECUTIVE_MISSES {
+                    devices.push(cached_dev.clone());
+                } else {
+                    expired.push(id.clone());
+                }
+            }
+        }
+        for id in expired {
+            cache.remove(&id);
         }
     }
 
@@ -226,5 +263,37 @@ mod tests {
                 d.name, d.percentage, d.is_charging
             );
         }
+    }
+
+    #[test]
+    fn test_disconnect_debounce_prevents_transient_flicker() {
+        use crate::battery::{BatterySource, DeviceType};
+
+        let mut cache = std::collections::HashMap::new();
+        let dev = DeviceBattery::new(
+            "logi_g733",
+            "Logitech G733",
+            DeviceType::Headset,
+            80,
+            false,
+            true,
+            BatterySource::LogitechHidpp,
+        );
+
+        let mut poll1 = vec![dev.clone()];
+        BatteryEngine::apply_disconnect_debounce(&mut poll1, &mut cache);
+        assert_eq!(poll1.len(), 1);
+
+        // 3 consecutive missed polls should retain the cached device
+        for _ in 0..3 {
+            let mut missed = Vec::new();
+            BatteryEngine::apply_disconnect_debounce(&mut missed, &mut cache);
+            assert_eq!(missed.len(), 1);
+        }
+
+        // 4th consecutive missed poll expires the device
+        let mut expired = Vec::new();
+        BatteryEngine::apply_disconnect_debounce(&mut expired, &mut cache);
+        assert!(expired.is_empty());
     }
 }
