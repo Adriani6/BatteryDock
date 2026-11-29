@@ -1425,14 +1425,23 @@ pub fn run_standalone_settings() -> eframe::Result<()> {
         return Ok(());
     }
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("BatteryDock Settings")
+        .with_inner_size([500.0, 580.0])
+        .with_min_inner_size([440.0, 480.0])
+        .with_decorations(true)
+        .with_resizable(true)
+        .with_transparent(false);
+    if let Some((rgba, width, height)) = crate::platform::load_embedded_icon_rgba() {
+        viewport = viewport.with_icon(std::sync::Arc::new(egui::IconData {
+            rgba,
+            width,
+            height,
+        }));
+    }
+
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("BatteryDock Settings")
-            .with_inner_size([500.0, 580.0])
-            .with_min_inner_size([440.0, 480.0])
-            .with_decorations(true)
-            .with_resizable(true)
-            .with_transparent(false),
+        viewport,
         ..Default::default()
     };
 

@@ -25,6 +25,9 @@ pub mod fallback {
     pub fn restart_app() {
         std::process::exit(0);
     }
+    pub fn load_embedded_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
+        None
+    }
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use fallback::*;

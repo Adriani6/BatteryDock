@@ -177,3 +177,102 @@ pub fn restart_app() {
     }
     std::process::exit(0);
 }
+
+/// Extracts the 64x64 RGBA pixels of the embedded application icon (`assets/icon.ico`,
+/// resource ID 1 via `winres`) so `eframe` windows display the BatteryDock logo instead of
+/// the default `eframe` "e" icon.
+pub fn load_embedded_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
+    use windows::Win32::Graphics::Gdi::{
+        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, GetIconInfo, LoadImageW, HICON, ICONINFO, IMAGE_ICON, LR_DEFAULTCOLOR,
+    };
+
+    unsafe {
+        let hmod = GetModuleHandleW(None).ok()?;
+        let hinst: windows::Win32::Foundation::HINSTANCE = hmod.into();
+        let handle = LoadImageW(
+            Some(&hinst),
+            PCWSTR(1usize as *const u16),
+            IMAGE_ICON,
+            64,
+            64,
+            LR_DEFAULTCOLOR,
+        )
+        .ok()?;
+        if handle.0.is_null() {
+            return None;
+        }
+        let hicon = HICON(handle.0);
+
+        let mut icon_info = ICONINFO::default();
+        if GetIconInfo(hicon, &mut icon_info).is_err() {
+            let _ = DestroyIcon(hicon);
+            return None;
+        }
+
+        let res = (|| -> Option<(Vec<u8>, u32, u32)> {
+            if icon_info.hbmColor.0.is_null() {
+                return None;
+            }
+            let mut bmp = BITMAP::default();
+            let got = GetObjectW(
+                icon_info.hbmColor,
+                std::mem::size_of::<BITMAP>() as i32,
+                Some(&mut bmp as *mut _ as *mut std::ffi::c_void),
+            );
+            if got == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 {
+                return None;
+            }
+            let w = bmp.bmWidth as u32;
+            let h = bmp.bmHeight as u32;
+
+            let mut bi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w as i32,
+                    biHeight: -(h as i32), // top-down
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+
+            let mut rgba = vec![0u8; (w * h * 4) as usize];
+            let hdc = GetDC(None);
+            let lines = GetDIBits(
+                hdc,
+                icon_info.hbmColor,
+                0,
+                h,
+                Some(rgba.as_mut_ptr() as *mut std::ffi::c_void),
+                &mut bi,
+                DIB_RGB_COLORS,
+            );
+            ReleaseDC(None, hdc);
+            if lines == 0 {
+                return None;
+            }
+
+            // Convert BGRA -> RGBA
+            for px in rgba.chunks_exact_mut(4) {
+                px.swap(0, 2);
+            }
+            Some((rgba, w, h))
+        })();
+
+        if !icon_info.hbmColor.0.is_null() {
+            let _ = DeleteObject(icon_info.hbmColor);
+        }
+        if !icon_info.hbmMask.0.is_null() {
+            let _ = DeleteObject(icon_info.hbmMask);
+        }
+        let _ = DestroyIcon(hicon);
+        res
+    }
+}
