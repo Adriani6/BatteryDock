@@ -202,13 +202,22 @@ impl DevicePainter {
             Color32::from_rgb(132, 204, 22) // Lime
         };
 
+        // Everything is snapped to whole physical pixels so the gap between the outline and
+        // the fill is the same on every side, whatever the display scale.
+        let ppp = painter.pixels_per_point().max(0.5);
+        let snap = |v: f32| (v * ppp).round() / ppp;
+        let px = |n: f32| n / ppp;
+
         // Battery outer shell
-        let shell_rect =
-            Rect::from_min_size(rect.min, Vec2::new(rect.width() - 2.5, rect.height()));
+        let shell_rect = Rect::from_min_max(
+            Pos2::new(snap(rect.min.x), snap(rect.min.y)),
+            Pos2::new(snap(rect.max.x - 2.5), snap(rect.max.y)),
+        );
+        let stroke_px = ppp.round().max(1.0);
         let border_stroke = if is_light {
-            Stroke::new(1.0_f32, Color32::from_black_alpha(110))
+            Stroke::new(px(stroke_px), Color32::from_black_alpha(110))
         } else {
-            Stroke::new(1.0_f32, Color32::from_white_alpha(70))
+            Stroke::new(px(stroke_px), Color32::from_white_alpha(70))
         };
         let bg_fill = if is_light {
             Color32::from_black_alpha(18)
@@ -219,9 +228,17 @@ impl DevicePainter {
         painter.rect_stroke(shell_rect, 2.5, border_stroke, StrokeKind::Inside);
 
         // Battery terminal tip (+ side)
-        let tip_rect = Rect::from_min_size(
-            Pos2::new(shell_rect.max.x + 0.5, shell_rect.center().y - 2.5),
-            Vec2::new(1.5, 5.0),
+        // Same pixel parity as the shell, so the tip sits exactly on its centre line
+        let shell_h_px = (shell_rect.height() * ppp).round();
+        let mut tip_h_px = (5.0 * ppp).round();
+        if (shell_h_px - tip_h_px) % 2.0 != 0.0 {
+            tip_h_px += 1.0;
+        }
+        let tip_h = px(tip_h_px);
+        let tip_top = shell_rect.min.y + px((shell_h_px - tip_h_px) / 2.0);
+        let tip_rect = Rect::from_min_max(
+            Pos2::new(shell_rect.max.x + px((0.5 * ppp).round()), tip_top),
+            Pos2::new(snap(shell_rect.max.x + 2.0), tip_top + tip_h),
         );
         let tip_fill = if is_light {
             Color32::from_black_alpha(110)
@@ -231,16 +248,17 @@ impl DevicePainter {
         painter.rect_filled(tip_rect, 0.8, tip_fill);
 
         // Inner battery level fill
-        let padding = 1.5;
+        // Outline plus at least one pixel of gap, as a whole number of pixels
+        let padding = px((1.5 * ppp).round().max(stroke_px + 1.0));
         let max_fill_w = (shell_rect.width() - padding * 2.0).max(0.0);
-        let fill_w = max_fill_w * (pct as f32 / 100.0);
+        let fill_w = snap(max_fill_w * (pct as f32 / 100.0));
 
         if fill_w > 0.5 {
             let fill_rect = Rect::from_min_size(
                 Pos2::new(shell_rect.min.x + padding, shell_rect.min.y + padding),
                 Vec2::new(fill_w, shell_rect.height() - padding * 2.0),
             );
-            painter.rect_filled(fill_rect, 1.5, fill_color);
+            painter.rect_filled(fill_rect, 1.0, fill_color);
         }
 
         if let Some(text) = label {

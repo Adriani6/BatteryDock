@@ -52,7 +52,7 @@ impl DockOverlay {
     #[inline]
     fn meter_size(percentage_inside: bool) -> Vec2 {
         if percentage_inside {
-            Vec2::new(30.0, 15.0)
+            Vec2::new(27.0, 13.0)
         } else {
             Vec2::new(23.0, 10.5)
         }
@@ -1119,8 +1119,8 @@ mod tests {
 
         cfg.percentage_inside_battery = true;
         let inside = DockOverlay::required_width(&devs, &cfg);
-        // Each device: larger meter (+7) and no separate label (-3 - label width)
-        let expected = beside + 2.0 * 7.0
+        // Each device: larger meter (+4) and no separate label (-3 - label width)
+        let expected = beside + 2.0 * 4.0
             - (3.0 + DockOverlay::percentage_label_width(100))
             - (3.0 + DockOverlay::percentage_label_width(42));
         assert!((inside - expected).abs() < 0.01, "inside={inside} expected={expected}");
