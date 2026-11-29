@@ -57,11 +57,28 @@ impl SystemTray {
         let menu = Menu::new();
         let no_devices_item = MenuItem::new("No devices connected", false, None);
         let separator = PredefinedMenuItem::separator();
-        let settings_item = MenuItem::new("⚙ Settings", true, None);
-        let refresh_item = MenuItem::new("🔄 Refresh Devices", true, None);
-        let reset_item = MenuItem::new("📌 Reset Dock Position", true, None);
-        let restart_item = MenuItem::new("♻ Restart BatteryDock", true, None);
-        let quit_item = MenuItem::new("❌ Exit BatteryDock", true, None);
+        #[cfg(target_os = "macos")]
+        let (settings_label, refresh_label, reset_label, restart_label, quit_label) = (
+            "Settings...",
+            "Refresh Devices",
+            "Reset Dock Position",
+            "Restart BatteryDock",
+            "Quit BatteryDock",
+        );
+        #[cfg(not(target_os = "macos"))]
+        let (settings_label, refresh_label, reset_label, restart_label, quit_label) = (
+            "⚙ Settings",
+            "🔄 Refresh Devices",
+            "📌 Reset Dock Position",
+            "♻ Restart BatteryDock",
+            "❌ Exit BatteryDock",
+        );
+
+        let settings_item = MenuItem::new(settings_label, true, None);
+        let refresh_item = MenuItem::new(refresh_label, true, None);
+        let reset_item = MenuItem::new(reset_label, true, None);
+        let restart_item = MenuItem::new(restart_label, true, None);
+        let quit_item = MenuItem::new(quit_label, true, None);
 
         let settings_id = settings_item.id().clone();
         let refresh_id = refresh_item.id().clone();
