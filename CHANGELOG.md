@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.0] - 2026-11-29
+
+BatteryDock 1.1.0 brings full **macOS (Apple Silicon & Intel)** support with a native Menu Bar mode and Apple IOKit battery polling, alongside major multi-monitor taskbar improvements and adaptive pill sizing on Windows.
+
+### Added
+- **macOS Support (Universal Binary: Apple Silicon & Intel)**:
+  - **Native Menu Bar Mode**: Displays a battery icon and live percentage readout for up to 3 peripherals directly in the macOS Menu Bar, with the full device list and quick actions in the dropdown menu.
+  - **Quiet Background Agent**: Runs cleanly in the background (`LSUIElement`) without cluttering the Dock, showing the BatteryDock icon in the Dock only while Settings is open.
+  - **Optional Floating Pill on macOS**: Hidden by default on macOS in favor of the Menu Bar, with a toggle in **Settings > Dock Placement** to enable the floating pill if preferred.
+  - **Apple IOKit Battery Collector**: Native battery detection for AirPods, Magic Mouse, Magic Keyboard, Magic Trackpad, and other Bluetooth peripherals via IOKit/IORegistry.
+  - **Native CoreGraphics / AppKit Integration**: Per-monitor geometry, LaunchAgents autostart, macOS system theme & locale auto-detection, native notifications, and `.dmg` release packaging (`BatteryDock-macOS.dmg`).
+- **Multi-Monitor Synchronized Pills (Windows)**: Render synchronized battery dock pills across all connected monitors with DWM blur-behind transparency.
+- **Adaptive Compact Pill & Auto-Compact Toggle**: Automatically compacts the pill when taskbar space is crowded near the system tray (enabled by default, configurable in Settings).
+
+### Improved
+- **Logitech HID++ & macOS HID Stability**: Dedicated HidApi worker thread on macOS, support for HID++ `0x1001` / `0x1F20` battery features, increased HID++ read timeout, and transient poll-miss debouncing so devices do not flicker or drop briefly.
+- **21 Localized READMEs**: Updated documentation and screenshots for both Windows and macOS across all 21 languages.
+
+### Fixed
+- **Secondary Monitor Visibility & Tray Detection (Windows)**: Fixed per-monitor visibility and tray detection for secondary taskbars instead of relying on the primary monitor's `Shell_TrayWnd` or global D3D fullscreen state.
+- **Settings Window Icon**: Use the embedded BatteryDock icon for the standalone Settings window instead of the default `eframe` icon.
+- **macOS Polish**: Clean native Menu Bar item labels without mismatched emojis and proper macOS autostart label in Settings.
+
+---
+
 ## [1.0.0] - 2026-11-17
 
 BatteryDock 1.0.0 is our first major milestone release. It brings a redesigned taskbar pill and Fluent settings dashboard, a massive expansion of native wireless hardware support, an optional gaming HUD overlay with global hotkeys, 24-hour battery trend sparklines, and full localization in 21 languages.
