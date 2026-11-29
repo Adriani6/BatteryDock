@@ -143,6 +143,8 @@ pub struct AppConfig {
     pub compact_mode: bool,
     #[serde(default)]
     pub show_on_all_monitors: bool,
+    #[serde(default = "default_true")]
+    pub auto_compact_when_crowded: bool,
     pub auto_update: bool,
     pub language: Language,
     #[serde(default)]
@@ -188,6 +190,7 @@ impl Default for AppConfig {
             show_percentage_text: true,
             compact_mode: false,
             show_on_all_monitors: false,
+            auto_compact_when_crowded: true,
             auto_update: true,
             language: Language::default(),
             game_overlay_enabled: false,
@@ -568,5 +571,23 @@ mod tests {
 
         let decoded: AppConfig = toml::from_str(&toml_str).expect("deserialize");
         assert!(decoded.show_on_all_monitors);
+    }
+
+    #[test]
+    fn test_auto_compact_when_crowded_defaults_and_roundtrip() {
+        let mut cfg = AppConfig::default();
+        assert!(cfg.auto_compact_when_crowded);
+
+        // Legacy TOML without the field must default to true
+        let decoded_legacy: AppConfig =
+            toml::from_str("low_battery_threshold = 20\n").expect("deserialize legacy");
+        assert!(decoded_legacy.auto_compact_when_crowded);
+
+        cfg.auto_compact_when_crowded = false;
+        let toml_str = toml::to_string(&cfg).expect("serialize");
+        assert!(toml_str.contains("auto_compact_when_crowded = false"));
+
+        let decoded: AppConfig = toml::from_str(&toml_str).expect("deserialize");
+        assert!(!decoded.auto_compact_when_crowded);
     }
 }

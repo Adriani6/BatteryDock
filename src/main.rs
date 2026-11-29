@@ -592,9 +592,13 @@ impl eframe::App for BatteryDockApp {
 
         // 4. Resize viewport if device list, charging state, or available taskbar space changed pill width
         let primary_tb = TaskbarGeometry::detect();
-        let primary_max_w = primary_tb
-            .as_ref()
-            .and_then(|tb| tb.available_logical_width(self.config.position_mode, tb.dpi_scale));
+        let primary_max_w = if self.config.auto_compact_when_crowded {
+            primary_tb
+                .as_ref()
+                .and_then(|tb| tb.available_logical_width(self.config.position_mode, tb.dpi_scale))
+        } else {
+            None
+        };
         let (required_w, _) =
             DockOverlay::required_width_for_max(&self.devices, &self.config, primary_max_w);
         if (required_w - self.last_dock_width).abs() > 0.5 {
@@ -651,7 +655,11 @@ impl eframe::App for BatteryDockApp {
                 } else {
                     DockPositionMode::TaskbarLeftOfTray
                 };
-                let sec_max_w = mon.geometry.available_logical_width(sec_mode, scale);
+                let sec_max_w = if self.config.auto_compact_when_crowded {
+                    mon.geometry.available_logical_width(sec_mode, scale)
+                } else {
+                    None
+                };
                 let (sec_logical_w, _) =
                     DockOverlay::required_width_for_max(&self.devices, &self.config, sec_max_w);
 

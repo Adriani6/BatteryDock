@@ -55,6 +55,7 @@ pub(crate) struct Strings {
     pub placement_left_side: &'static str,
     pub placement_custom: &'static str,
     pub placement_all_monitors_checkbox: &'static str,
+    pub auto_compact_overlap_checkbox: &'static str,
     pub reset_position_button: &'static str,
     pub connected_devices_prefix: &'static str,
     pub refresh_now_button: &'static str,
@@ -395,6 +396,9 @@ impl Language {
 
     pub fn placement_all_monitors_checkbox(&self) -> &'static str {
         self.strings().placement_all_monitors_checkbox
+    }
+    pub fn auto_compact_overlap_checkbox(&self) -> &'static str {
+        self.strings().auto_compact_overlap_checkbox
     }
 
     pub fn reset_position_button(&self) -> &'static str {

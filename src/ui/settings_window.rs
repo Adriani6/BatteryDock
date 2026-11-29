@@ -765,6 +765,15 @@ impl SettingsWindow {
                     {
                         config.save();
                     }
+                    if ui
+                        .checkbox(
+                            &mut config.auto_compact_when_crowded,
+                            lang.auto_compact_overlap_checkbox(),
+                        )
+                        .changed()
+                    {
+                        config.save();
+                    }
 
                     ui.add_space(4.0);
                     if ui.button(lang.reset_position_button()).clicked() {
