@@ -360,10 +360,31 @@ pub fn parse_hidpp_battery_response(
 }
 
 /// How long to wait for the first reply from a device slot. A wireless mouse waking
-/// from sleep can take well over 100 ms to answer through its receiver.
-const SLOT_WAKE_TIMEOUT_MS: u64 = 400;
+/// from sleep can take well over 500 ms to answer through its receiver.
+const SLOT_WAKE_TIMEOUT_MS: u64 = 700;
+/// First-reply wait for a slot that has answered before, so a sleeping device is still found.
+const PAIRED_WAKE_TIMEOUT_MS: u64 = 1500;
 /// Wait for follow-up replies once the slot has answered.
 const REPLY_TIMEOUT_MS: u64 = 250;
+
+/// Slots seen answering this session, keyed by (product id, slot). Includes replies that
+/// arrived too late, while a later slot was being asked.
+static ANSWERED_SLOTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashSet<(u16, u8)>>,
+> = std::sync::OnceLock::new();
+
+fn note_slot_answered(pid: u16, dev_idx: u8) {
+    if let Ok(mut set) = ANSWERED_SLOTS.get_or_init(Default::default).lock() {
+        set.insert((pid, dev_idx));
+    }
+}
+
+fn slot_has_answered(pid: u16, dev_idx: u8) -> bool {
+    ANSWERED_SLOTS
+        .get_or_init(Default::default)
+        .lock()
+        .is_ok_and(|set| set.contains(&(pid, dev_idx)))
+}
 
 fn trace_hidpp(label: &str, pid: u16, bytes: &[u8]) {
     if crate::diag::hid_trace_enabled() {
@@ -398,8 +419,15 @@ fn hidpp_transact(
             continue;
         }
         trace_hidpp("recv", pid, &resp[..n]);
+        if n >= 7 && resp[0] == 0x11 && resp[1] != req[1] && resp[2] != 0xFF {
+            // A late reply from a slot asked earlier: that device is there, just slow to wake
+            note_slot_answered(pid, resp[1]);
+        }
         if n < 7 || resp[0] != 0x11 || resp[1] != req[1] {
             continue;
+        }
+        if resp[2] != 0xFF {
+            note_slot_answered(pid, req[1]);
         }
         if resp[2] == 0xFF {
             return HidppReply::Error(resp[5]);
@@ -636,10 +664,10 @@ impl LogitechHidppCollector {
     fn poll_ghub_ws() -> Option<Vec<DeviceBattery>> {
         let mut stream = TcpStream::connect("127.0.0.1:9010").ok()?;
         stream
-            .set_read_timeout(Some(Duration::from_millis(250)))
+            .set_read_timeout(Some(Duration::from_millis(800)))
             .ok()?;
         stream
-            .set_write_timeout(Some(Duration::from_millis(250)))
+            .set_write_timeout(Some(Duration::from_millis(800)))
             .ok()?;
 
         let handshake = "GET / HTTP/1.1\r\n\
@@ -687,7 +715,7 @@ Origin: file://\r\n\r\n";
             &mut stream,
             &mut rx_buf,
             "/devices/list",
-            Duration::from_millis(500),
+            Duration::from_millis(1000),
         ) {
             parse_ghub_devices_list(&list_json)
         } else {
@@ -718,7 +746,7 @@ Origin: file://\r\n\r\n";
                 &mut stream,
                 &mut rx_buf,
                 &bat_path,
-                Duration::from_millis(400),
+                Duration::from_millis(800),
             ) {
                 if let Some((pct, charging)) = parse_ghub_battery_state(&bat_json, &bat_path) {
                     results.push(DeviceBattery::new(
@@ -784,7 +812,10 @@ Origin: file://\r\n\r\n";
                     if seen_keys.contains(&dedup_key) || (dev_idx == 0xFF && slot_answered) {
                         continue;
                     }
-                    if slot_recently_silent(path_key, dev_idx, now) {
+                    // A slot that has answered before is always asked (and given longer to
+                    // wake); only slots that never answered are skipped for a while.
+                    let paired = slot_has_answered(pid, dev_idx);
+                    if !paired && slot_recently_silent(path_key, dev_idx, now) {
                         continue;
                     }
 
@@ -792,7 +823,11 @@ Origin: file://\r\n\r\n";
                     // fallback 0x1000 (function 0), then 0x1001 (BatteryVoltage, used by G733/G935/G533)
                     // and 0x1F20 (ADC). The first lookup waits long enough for a sleeping device to wake.
                     let mut battery_opt = None;
-                    let mut timeout = SLOT_WAKE_TIMEOUT_MS;
+                    let mut timeout = if paired {
+                        PAIRED_WAKE_TIMEOUT_MS
+                    } else {
+                        SLOT_WAKE_TIMEOUT_MS
+                    };
                     let mut silent = false;
                     for feature in [0x1004u16, 0x1000, 0x1001, 0x1F20] {
                         match query_hidpp_feature_index(&device, pid, dev_idx, feature, sw_id, timeout) {
@@ -914,7 +949,7 @@ pub fn merge_logitech_results(
     for dev in direct {
         let dup = out[..ghub_count]
             .iter()
-            .any(|g| same_device_name(&g.name, &dev.name));
+            .any(|g| same_device(g, &dev));
         if !dup {
             out.push(dev);
         }
@@ -922,12 +957,60 @@ pub fn merge_logitech_results(
     out
 }
 
+/// The first id seen for each device name this session. G HUB and direct HID give the same
+/// device different ids; without this, a poll where G HUB doesn't answer would swap the id,
+/// making the device vanish, reappear as "new" and lose its hidden/order settings.
+static STABLE_IDS: std::sync::OnceLock<std::sync::Mutex<Vec<DeviceBattery>>> =
+    std::sync::OnceLock::new();
+
+pub fn assign_stable_ids(devices: &mut [DeviceBattery], known: &mut Vec<DeviceBattery>) {
+    for dev in devices.iter_mut() {
+        if let Some(first) = known.iter().find(|k| same_device(k, dev)) {
+            dev.id = first.id.clone();
+        } else {
+            known.push(dev.clone());
+        }
+    }
+}
+
+/// Same name and no conflicting type: the mouse reports itself as "PRO X 2", which the name
+/// alone would match to the "PRO X 2 LIGHTSPEED" headset.
+pub fn same_device(a: &DeviceBattery, b: &DeviceBattery) -> bool {
+    let types_agree = a.device_type == b.device_type
+        || a.device_type == DeviceType::Unknown
+        || b.device_type == DeviceType::Unknown;
+    types_agree && same_device_name(&a.name, &b.name)
+}
+
 impl BatteryCollector for LogitechHidppCollector {
     fn poll_devices(&self) -> Vec<DeviceBattery> {
-        let ghub = Self::poll_ghub_ws().unwrap_or_default();
+        let ghub = Self::poll_ghub_ws();
         let mut direct = super::logitech_prox2::poll_prox2_devices();
         direct.extend(Self::query_direct_hidpp());
-        merge_logitech_results(ghub, direct)
+
+        if crate::diag::enabled() {
+            let names = |v: &[DeviceBattery]| {
+                v.iter()
+                    .map(|d| {
+                        let off = if d.is_connected { "" } else { " (off)" };
+                        format!("{}={}%{off}", d.name, d.percentage)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let ghub_part = match &ghub {
+                Some(g) => format!("[{}]", names(g)),
+                None => "no answer".to_string(),
+            };
+            let line = format!("g hub: {ghub_part} | direct: [{}]", names(&direct));
+            crate::diag::log_decision("logitech-poll", &line);
+        }
+
+        let mut merged = merge_logitech_results(ghub.unwrap_or_default(), direct);
+        if let Ok(mut known) = STABLE_IDS.get_or_init(Default::default).lock() {
+            assign_stable_ids(&mut merged, &mut known);
+        }
+        merged
     }
 }
 
@@ -1077,6 +1160,33 @@ mod tests {
 
     fn dev(id: &str, name: &str, pct: u8) -> DeviceBattery {
         DeviceBattery::new(id, name, DeviceType::Mouse, pct, false, true, BatterySource::LogitechHidpp)
+    }
+
+    #[test]
+    fn test_stable_ids_survive_source_switch() {
+        let mut known = Vec::new();
+        let mut first = vec![dev("ghub_dev1", "Logitech PRO X 2 LIGHTSPEED", 70)];
+        assign_stable_ids(&mut first, &mut known);
+        assert_eq!(first[0].id, "ghub_dev1");
+
+        // G HUB missed this poll; the direct HID reading must keep the same id
+        let mut second = vec![dev("prox2_abc", "PRO X 2 LIGHTSPEED", 69)];
+        assign_stable_ids(&mut second, &mut known);
+        assert_eq!(second[0].id, "ghub_dev1");
+
+        let mut other = vec![dev("hidpp_x", "PRO X SUPERLIGHT 2", 50)];
+        assign_stable_ids(&mut other, &mut known);
+        assert_eq!(other[0].id, "hidpp_x");
+
+        // The Superlight 2 names itself "PRO X 2"; it must not take the headset's id
+        let mut known = Vec::new();
+        let mut headset = vec![dev("prox2_abc", "Logitech PRO X 2 LIGHTSPEED", 60)];
+        headset[0].device_type = DeviceType::Headset;
+        assign_stable_ids(&mut headset, &mut known);
+        let mut mouse = vec![dev("logi_hid_c54d_1", "Logitech PRO X 2", 80)];
+        assign_stable_ids(&mut mouse, &mut known);
+        assert_eq!(mouse[0].id, "logi_hid_c54d_1");
+        assert_eq!(merge_logitech_results(headset, mouse).len(), 2);
     }
 
     #[test]

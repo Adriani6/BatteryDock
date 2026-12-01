@@ -5,8 +5,49 @@ use crate::ui::taskbar::{
     get_cursor_physical_pos, get_window_physical_rect, is_primary_mouse_button_down,
     set_window_physical_pos, show_dock_context_menu, DockContextMenuAction,
 };
-use egui::{Color32, CornerRadius, Pos2, Stroke, StrokeKind, Vec2};
+use egui::{Color32, CornerRadius, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use std::time::{Duration, Instant};
+
+/// Dock window height: the same as a Windows 11 taskbar button (40 px on a 48 px taskbar), so
+/// the hover highlight lines up with the taskbar's own.
+pub const DOCK_LOGICAL_H: f32 = 40.0;
+/// Height of the drawn pill when the background is shown.
+const PILL_LOGICAL_H: f32 = 32.0;
+
+/// Windows 11 taskbar button hover, measured from the real taskbar: 4 px corners, a ~6% white
+/// fill and a slightly brighter 1 px top edge in dark mode. When not hovered, a near-invisible
+/// fill keeps the whole area clickable.
+pub fn paint_taskbar_hover(painter: &egui::Painter, rect: Rect, hovered: bool, is_light: bool) {
+    let rect = Rect::from_center_size(
+        rect.center(),
+        Vec2::new(rect.width(), rect.height().min(DOCK_LOGICAL_H)),
+    );
+    if !hovered {
+        painter.rect_filled(rect, CornerRadius::same(4), Color32::from_black_alpha(1));
+        return;
+    }
+    let (fill, edge) = if is_light {
+        (Color32::from_black_alpha(10), Color32::from_black_alpha(6))
+    } else {
+        // The transparent window gamma-encodes colour but not alpha, so a faint white needs a
+        // tiny value: 1/255 lands on the taskbar's ~+13 brightening (measured)
+        (Color32::from_white_alpha(1), Color32::from_white_alpha(1))
+    };
+    painter.rect_filled(rect, CornerRadius::same(4), fill);
+    let ppp = painter.pixels_per_point().max(0.5);
+    let edge_y = if is_light {
+        rect.max.y - 0.5 / ppp
+    } else {
+        rect.min.y + 0.5 / ppp
+    };
+    painter.line_segment(
+        [
+            Pos2::new(rect.min.x + 3.0, edge_y),
+            Pos2::new(rect.max.x - 3.0, edge_y),
+        ],
+        Stroke::new(1.0 / ppp, edge),
+    );
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PillCompactLevel {
@@ -304,24 +345,23 @@ impl DockOverlay {
                 };
 
                 if config.native_look && !self.force_background {
-                    // Native look: icons sit straight on the taskbar. A near-invisible fill keeps
-                    // the whole area clickable; hovering shows the taskbar's own highlight.
+                    // Native look: icons sit straight on the taskbar; hovering shows the
+                    // taskbar's own highlight.
                     let hovered = ui.rect_contains_pointer(avail_rect);
-                    let fill = match (hovered, is_light) {
-                        (true, true) => Color32::from_black_alpha(14),
-                        (true, false) => Color32::from_white_alpha(18),
-                        (false, _) => Color32::from_black_alpha(1),
-                    };
-                    ui.painter()
-                        .rect_filled(avail_rect.shrink(1.0), CornerRadius::same(5), fill);
+                    paint_taskbar_hover(ui.painter(), avail_rect, hovered, is_light);
                     if hovered {
                         ctx.request_repaint_after(Duration::from_millis(100));
                     }
                 } else {
+                    // The window is as tall as a taskbar button; the pill keeps its own height
+                    let pill_rect = Rect::from_center_size(
+                        avail_rect.center(),
+                        Vec2::new(avail_rect.width(), avail_rect.height().min(PILL_LOGICAL_H)),
+                    );
                     ui.painter()
-                        .rect_filled(avail_rect, CornerRadius::same(14), bg_color);
+                        .rect_filled(pill_rect, CornerRadius::same(14), bg_color);
                     ui.painter().rect_stroke(
-                        avail_rect,
+                        pill_rect,
                         CornerRadius::same(14),
                         border_stroke,
                         StrokeKind::Inside,

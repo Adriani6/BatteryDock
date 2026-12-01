@@ -245,7 +245,7 @@ impl Default for AppConfig {
             show_floating_pill_macos: false,
             auto_update: true,
             language: Language::default(),
-            game_overlay_enabled: false,
+            game_overlay_enabled: true,
             game_overlay_corner: OverlayCorner::TopRight,
             game_overlay_margin: 16.0,
             game_overlay_custom_x_pct: 95.0,
@@ -574,7 +574,7 @@ mod tests {
     #[test]
     fn test_game_overlay_config_defaults_and_roundtrip() {
         let mut cfg = AppConfig::default();
-        assert!(!cfg.game_overlay_enabled);
+        assert!(cfg.game_overlay_enabled);
         assert_eq!(cfg.game_overlay_corner, OverlayCorner::TopRight);
         assert!(cfg.game_overlay_click_through);
 

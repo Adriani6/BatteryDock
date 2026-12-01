@@ -157,7 +157,7 @@ fn refresh_layout_from_disk_and_engine(
         layout.custom_x = cfg.custom_pos_x;
         layout.custom_y = cfg.custom_pos_y;
         layout.logical_w = logical_w;
-        layout.logical_h = 32.0;
+        layout.logical_h = ui::dock::DOCK_LOGICAL_H;
         layout.game_overlay_enabled = cfg.game_overlay_enabled;
         layout.game_overlay_corner = cfg.game_overlay_corner;
         layout.game_overlay_margin = cfg.game_overlay_margin;
@@ -171,6 +171,19 @@ fn refresh_layout_from_disk_and_engine(
         return layout.clone();
     }
     sync.layout.lock().unwrap().clone()
+}
+
+#[cfg(windows)]
+fn hide_primary_power_window() {
+    let title: Vec<u16> = ui::power::POWER_WINDOW_TITLE
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    if let Ok(h) = unsafe { FindWindowW(None, PCWSTR(title.as_ptr())) } {
+        if !h.0.is_null() {
+            set_window_visible_noactivate(h.0 as isize, false);
+        }
+    }
 }
 
 fn sync_dock_window_once(
@@ -305,6 +318,13 @@ fn sync_dock_window_once(
         }
     }
 
+    // The power button is drawn by the UI thread, which stops running while the dock is hidden,
+    // so hide it from here too (e.g. a fullscreen game would otherwise keep showing it).
+    #[cfg(windows)]
+    if !should_be_visible || is_game_hud {
+        hide_primary_power_window();
+    }
+
     if !should_be_visible {
         if set_window_visible_noactivate(hwnd, false) {
             sync.is_dock_hidden.store(true, Ordering::Release);
@@ -388,7 +408,7 @@ impl BatteryDockApp {
                 custom_x: config.custom_pos_x,
                 custom_y: config.custom_pos_y,
                 logical_w: initial_w,
-                logical_h: 32.0,
+                logical_h: ui::dock::DOCK_LOGICAL_H,
                 game_overlay_enabled: config.game_overlay_enabled,
                 game_overlay_corner: config.game_overlay_corner,
                 game_overlay_margin: config.game_overlay_margin,
@@ -658,7 +678,7 @@ impl BatteryDockApp {
         layout.custom_x = self.config.custom_pos_x;
         layout.custom_y = self.config.custom_pos_y;
         layout.logical_w = width;
-        layout.logical_h = 32.0;
+        layout.logical_h = ui::dock::DOCK_LOGICAL_H;
         layout.game_overlay_enabled = self.config.game_overlay_enabled;
         layout.game_overlay_corner = self.config.game_overlay_corner;
         layout.game_overlay_margin = self.config.game_overlay_margin;
@@ -753,7 +773,7 @@ impl eframe::App for BatteryDockApp {
         if (required_w - self.last_dock_width).abs() > 0.5 {
             self.last_dock_width = required_w;
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::new(
-                required_w, 32.0,
+                required_w, ui::dock::DOCK_LOGICAL_H,
             )));
         }
 
@@ -841,11 +861,11 @@ impl eframe::App for BatteryDockApp {
                 let phys_w = (sec_logical_w * scale).round() as i32;
                 let tb = &mon.geometry.taskbar_rect;
                 let tb_h = (tb.bottom - tb.top) as f32;
-                let phys_h = ((32.0 * scale).round() as i32).min((tb_h - 4.0).max(16.0) as i32);
+                let phys_h = ((ui::dock::DOCK_LOGICAL_H * scale).round() as i32).min((tb_h - 4.0).max(16.0) as i32);
 
                 let (target_x, center_y) = mon.geometry.calculate_dock_position_scaled(
                     sec_mode,
-                    (sec_logical_w, 32.0),
+                    (sec_logical_w, ui::dock::DOCK_LOGICAL_H),
                     (0.0, 0.0),
                     scale,
                     TaskbarGeometry::is_custom_rect_on_any_monitor,
@@ -874,7 +894,7 @@ impl eframe::App for BatteryDockApp {
                     .with_transparent(true)
                     .with_always_on_top()
                     .with_resizable(false)
-                    .with_inner_size([sec_logical_w, 32.0])
+                    .with_inner_size([sec_logical_w, ui::dock::DOCK_LOGICAL_H])
                     .with_position([start_x_logical, start_y_logical])
                     .with_taskbar(false)
                     .with_active(false)
@@ -996,7 +1016,7 @@ fn main() -> eframe::Result<()> {
 
     let initial_config = AppConfig::load();
     let initial_width = DockOverlay::required_width(&[], &initial_config);
-    let initial_height = 32.0;
+    let initial_height = ui::dock::DOCK_LOGICAL_H;
 
     let (start_x_logical, start_y_logical) = if let Some(tb) = TaskbarGeometry::detect() {
         let (px, py) = tb.calculate_dock_position(

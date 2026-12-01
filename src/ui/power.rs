@@ -245,13 +245,7 @@ impl PowerButton {
                 let hovered = ui.rect_contains_pointer(rect);
 
                 if config.native_look && !self.force_background {
-                    let fill = match (hovered, is_light) {
-                        (true, true) => Color32::from_black_alpha(14),
-                        (true, false) => Color32::from_white_alpha(18),
-                        (false, _) => Color32::from_black_alpha(1),
-                    };
-                    ui.painter()
-                        .rect_filled(rect.shrink(1.0), CornerRadius::same(5), fill);
+                    crate::ui::dock::paint_taskbar_hover(ui.painter(), rect, hovered, is_light);
                 } else {
                     let bg = if is_light {
                         Color32::from_rgba_premultiplied(242, 244, 247, 228)
