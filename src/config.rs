@@ -147,7 +147,6 @@ pub struct AppConfig {
     pub auto_compact_when_crowded: bool,
     #[serde(default)]
     pub show_floating_pill_macos: bool,
-    pub auto_update: bool,
     pub language: Language,
     #[serde(default)]
     pub game_overlay_enabled: bool,
@@ -243,7 +242,6 @@ impl Default for AppConfig {
             show_on_all_monitors: false,
             auto_compact_when_crowded: true,
             show_floating_pill_macos: false,
-            auto_update: true,
             language: Language::default(),
             game_overlay_enabled: true,
             game_overlay_corner: OverlayCorner::TopRight,

@@ -7,7 +7,6 @@ pub mod i18n;
 mod notifications;
 pub mod platform;
 mod ui;
-pub mod updater;
 
 use battery::engine::BatteryEngine;
 use battery::DeviceBattery;
@@ -389,6 +388,10 @@ impl BatteryDockApp {
             .unwrap_or(0);
 
         let config = AppConfig::load();
+        #[cfg(windows)]
+        if config.start_with_windows {
+            crate::platform::repair_autostart();
+        }
         i18n::configure_egui_fonts(&cc.egui_ctx, config.language, false);
         let initial_devices: Vec<DeviceBattery> = Vec::new();
         let initial_w = DockOverlay::required_width(&initial_devices, &config);
@@ -429,10 +432,6 @@ impl BatteryDockApp {
             Duration::from_secs(config.poll_interval_secs.max(1)),
             true,
         );
-
-        if config.auto_update {
-            updater::check_for_updates_async(true);
-        }
 
         let tray = SystemTray::new().ok();
 

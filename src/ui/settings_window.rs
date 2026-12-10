@@ -1337,72 +1337,7 @@ impl SettingsWindow {
                         config.save();
                     }
 
-                    let mut auto_up = config.auto_update;
-                    if ui
-                        .checkbox(&mut auto_up, lang.auto_update_checkbox())
-                        .changed()
-                    {
-                        config.auto_update = auto_up;
-                        config.save();
-                    }
-
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        if ui.button(lang.check_updates_now_button()).clicked() {
-                            crate::updater::check_for_updates_async(false);
-                        }
-
-                        match crate::updater::get_update_status() {
-                            crate::updater::UpdateStatus::Idle => {}
-                            crate::updater::UpdateStatus::Checking => {
-                                ui.label(egui::RichText::new(lang.checking_github_label()).weak());
-                            }
-                            crate::updater::UpdateStatus::UpToDate => {
-                                ui.label(
-                                    egui::RichText::new(lang.up_to_date_label())
-                                        .color(egui::Color32::from_rgb(34, 197, 94)),
-                                );
-                            }
-                            crate::updater::UpdateStatus::UpdateAvailable {
-                                version,
-                                download_url,
-                            } => {
-                                ui.label(
-                                    egui::RichText::new(lang.new_version_available_label(&version))
-                                        .color(egui::Color32::from_rgb(56, 189, 248))
-                                        .strong(),
-                                );
-                                if ui.button(lang.install_update_button()).clicked() {
-                                    let v = version.clone();
-                                    let u = download_url.clone();
-                                    std::thread::spawn(move || {
-                                        let _ = crate::updater::download_and_run_installer(&u, &v);
-                                    });
-                                }
-                            }
-                            crate::updater::UpdateStatus::Downloading { version } => {
-                                ui.label(
-                                    egui::RichText::new(lang.downloading_label(&version))
-                                        .color(egui::Color32::from_rgb(56, 189, 248)),
-                                );
-                            }
-                            crate::updater::UpdateStatus::Installing { version } => {
-                                ui.label(
-                                    egui::RichText::new(lang.installing_label(&version))
-                                        .color(egui::Color32::from_rgb(34, 197, 94))
-                                        .strong(),
-                                );
-                            }
-                            crate::updater::UpdateStatus::Failed(err) => {
-                                ui.label(
-                                    egui::RichText::new(lang.update_failed_label(&err))
-                                        .color(egui::Color32::from_rgb(239, 68, 68))
-                                        .weak(),
-                                );
-                            }
-                        }
-                    });
-
+                    // No updater: this fork must never replace itself with an upstream release
                     ui.add_space(6.0);
                     ui.separator();
                     ui.add_space(6.0);

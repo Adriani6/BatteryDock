@@ -92,6 +92,54 @@ pub fn set_autostart(enable: bool) -> Result<(), ()> {
     Ok(())
 }
 
+/// Points the startup entry at this exe when "Start with Windows" is on but the entry is
+/// missing or names a file that no longer exists (e.g. after uninstalling another copy).
+pub fn repair_autostart() {
+    let current = autostart_command();
+    let target_exists = current
+        .as_deref()
+        .map(|cmd| std::path::Path::new(cmd.trim().trim_matches('"')).exists())
+        .unwrap_or(false);
+    if !target_exists {
+        let _ = set_autostart(true);
+    }
+}
+
+fn autostart_command() -> Option<String> {
+    let subkey: Vec<u16> =
+        std::ffi::OsStr::new("Software\\Microsoft\\Windows\\CurrentVersion\\Run")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+    let app_name: Vec<u16> = std::ffi::OsStr::new("BatteryDock")
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+
+    unsafe {
+        let mut hkey = windows::Win32::System::Registry::HKEY::default();
+        RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), 0, KEY_READ, &mut hkey)
+            .ok()
+            .ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = (buf.len() * 2) as u32;
+        let res = RegQueryValueExW(
+            hkey,
+            PCWSTR(app_name.as_ptr()),
+            None,
+            None,
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut len),
+        );
+        let _ = RegCloseKey(hkey);
+        res.ok().ok()?;
+        let chars = (len as usize / 2).min(buf.len());
+        let s = String::from_utf16_lossy(&buf[..chars]);
+        let s = s.trim_end_matches('\0').to_string();
+        (!s.is_empty()).then_some(s)
+    }
+}
+
 pub fn is_autostart_enabled() -> bool {
     let subkey: Vec<u16> =
         std::ffi::OsStr::new("Software\\Microsoft\\Windows\\CurrentVersion\\Run")

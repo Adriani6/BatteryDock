@@ -68,7 +68,7 @@ impl BatteryEngine {
             };
             let mut last_cfg = AppConfig::try_load().unwrap_or_default();
             let mut current_interval = poll_interval;
-            let mut device_cache: std::collections::HashMap<String, (DeviceBattery, u8)> =
+            let mut device_cache: std::collections::HashMap<String, (DeviceBattery, u16)> =
                 std::collections::HashMap::new();
 
             let poll_and_dispatch =
@@ -77,7 +77,7 @@ impl BatteryEngine {
                  hist: &mut BatteryHistoryStore,
                  cfg_cache: &mut AppConfig,
                  interval_out: &mut Duration,
-                 cache: &mut std::collections::HashMap<String, (DeviceBattery, u8)>| {
+                 cache: &mut std::collections::HashMap<String, (DeviceBattery, u16)>| {
                     let mut devices = Self::collect_all(&collectors);
                     Self::apply_disconnect_debounce(&mut devices, cache);
 
@@ -162,11 +162,12 @@ impl BatteryEngine {
     /// A device reported with `is_connected == false` (switched off) is removed at once.
     fn apply_disconnect_debounce(
         devices: &mut Vec<DeviceBattery>,
-        cache: &mut std::collections::HashMap<String, (DeviceBattery, u8)>,
+        cache: &mut std::collections::HashMap<String, (DeviceBattery, u16)>,
     ) {
-        const MAX_CONSECUTIVE_MISSES: u8 = 3;
-        // ~30 minutes at the default 4 s poll interval
-        const MAX_STALE_MISSES: u8 = 250;
+        const MAX_CONSECUTIVE_MISSES: u16 = 3;
+        // ~12 hours at the default 4 s poll interval: a wireless mouse in deep sleep stops
+        // answering until it is moved, so keep showing its last reading (greyed) meanwhile
+        const MAX_STALE_MISSES: u16 = 10_800;
 
         let switched_off: Vec<String> = devices
             .iter()
